@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import type { H3Event } from 'h3'
+import type { NuxtRequestEvent, RequestEvent } from 'nuxt/server'
 import { schema } from 'hub:db'
 import { z } from 'zod'
 import { suspended, type Transaction } from './allocations'
@@ -13,13 +13,19 @@ export const attributes = z.strictObject({
 		.refine(value => Buffer.byteLength(JSON.stringify(value)) <= 2048).default({}),
 })
 
-export function query(event: H3Event): Record<string, string> {
+export function query(event: RequestEvent): Record<string, string> {
 	// Nitro normalizes encoded plus signs; decode the original request target exactly once.
-	const target = event.req.runtime?.node?.req.url ?? event.req.url
-	const params = new URLSearchParams(target.slice(target.indexOf('?') + 1))
+	const target = (event as NuxtRequestEvent).req.runtime?.node?.req.url ?? event.req.url
 	const result: Record<string, string> = Object.create(null)
-	if (!target.includes('?')) return result
-	for (const [key, value] of params) {
+	const start = target.indexOf('?')
+	if (start < 0) return result
+	const raw = target.slice(start + 1)
+	try {
+		decodeURIComponent(raw)
+	} catch {
+		reject(400, 'Malformed query encoding')
+	}
+	for (const [key, value] of new URLSearchParams(raw)) {
 		if (key in result) reject(400, 'Duplicate query parameter')
 		result[key] = value
 	}

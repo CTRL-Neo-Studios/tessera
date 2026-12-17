@@ -1,3 +1,4 @@
+import { defineEventHandler } from 'nuxt/server'
 import { z } from 'zod'
 import { provision, setCapacity } from '../../../storage/allocations'
 import { bytes, consoleSession, input, reject } from '../../../storage/console'

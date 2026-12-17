@@ -1,6 +1,6 @@
 # CTRL Tessera — storage architecture and first release plan
 
-**Status:** Phases 0–2 complete with local S3 and PostgreSQL · Phases 3–6 planned · **Deployment:** one self-hosted Nuxt/Nitro Node application, PostgreSQL and one private S3 parent bucket
+**Status:** Phases 0–3 complete with local S3 and PostgreSQL · Phases 4–6 planned · **Deployment:** one self-hosted Nuxt/Nitro Node application, PostgreSQL and one private S3 parent bucket
 
 An operator connects MEGA S4 or another S3-compatible provider once. A member with an allocation creates a virtual bucket, issues a scoped key and copies working client settings. No member needs a provider account, the parent credentials or an IAM policy document.
 
@@ -144,10 +144,12 @@ NODE_PATH="$tools/node_modules" node scripts/proxy/probe.mjs
 
 Use a fresh disposable PostgreSQL database, apply migrations, build, then run `TESSERA_TEST_DATABASE_URL="$DATABASE_URL" node --test test/buckets.test.mjs`. The test uses real signed-in sessions and refuses a database with existing users. Provisioning does not touch the parent. Bind and verify its instance marker before enabling object writes in Phase 3.
 
-### 3. Store objects safely
+### 3. Store objects safely — complete
 
-- [ ] Implement shared reads, writes, listings, copies, deletes, multipart reservations and durable cleanup with NuxtHub primitives.
-- [ ] Test racing overwrites, duplicate parts, disconnects, quota exhaustion, provider failures and a restart between upload and commit. Verify old data survives and space is reclaimed exactly once.
+- [x] Implement shared reads, writes, listings, copies, deletes, multipart reservations and durable cleanup with NuxtHub primitives.
+- [x] Test racing overwrites, duplicate parts, disconnects, quota exhaustion, provider failures and a restart between upload and commit. Verify old data survives and space is reclaimed exactly once.
+
+The [session API](../README.md#object-api) uses one writer per key. Independent multipart parts can transfer in parallel. An operator binds the parent explicitly and runs the `storage:cleanup` Nitro task. Retired revisions have a seven-day recovery window. Automated scheduling and restore drills remain Phase 6.
 
 ### 4. Issue keys and serve S3 clients
 

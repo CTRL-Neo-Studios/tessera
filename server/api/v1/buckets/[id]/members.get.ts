@@ -1,3 +1,4 @@
+import { defineEventHandler } from 'nuxt/server'
 import { listMembers } from '../../../../storage/buckets'
 import { bucketId, consoleSession } from '../../../../storage/console'
 

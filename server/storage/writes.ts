@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { and, eq, gt, sql } from 'drizzle-orm'
-import type { H3Event } from 'h3'
+import { getRequestHeader, type RequestEvent } from 'nuxt/server'
 import { db, schema } from 'hub:db'
 import { z } from 'zod'
 import { consoleSession, bucketId, reject } from './console'
@@ -11,10 +11,10 @@ const block = 8 * 1024 * 1024
 const { upload } = schema
 export type Payload = { size: number, body: ReadableStream<Uint8Array> | null, signal: AbortSignal }
 
-export async function binaryRequest(event: H3Event) {
+export async function binaryRequest(event: RequestEvent) {
 	const { user } = await consoleSession(event, 'application/octet-stream')
-	const length = getHeader(event, 'content-length')
-	const declared = getHeader(event, 'x-tessera-size') ?? length
+	const length = getRequestHeader(event, 'content-length')
+	const declared = getRequestHeader(event, 'x-tessera-size') ?? length
 	if (!declared) reject(411, 'Specify Content-Length or X-Tessera-Size')
 	if (!/^\d+$/.test(declared) || !Number.isSafeInteger(Number(declared)) || (length && Number(length) !== Number(declared))) {
 		reject(400, 'Invalid object length')

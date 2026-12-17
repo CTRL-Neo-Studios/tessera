@@ -1,3 +1,4 @@
+import { defineEventHandler } from 'nuxt/server'
 import { z } from 'zod'
 import { keySchema, query } from '../../../../storage/access'
 import { bucketId, consoleSession, reject } from '../../../../storage/console'

@@ -1,3 +1,4 @@
+import { defineEventHandler } from 'nuxt/server'
 import { provision } from '../../../storage/allocations'
 import { bucketFields, editBucket } from '../../../storage/buckets'
 import { bucketId, consoleSession, input } from '../../../storage/console'

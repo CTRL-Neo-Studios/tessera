@@ -16,6 +16,7 @@ function error(res, status, code) {
 // Only the S3 operations exercised by the real NuxtHub driver. Keep state across Nitro restarts.
 export async function s3(t) {
 	const objects = new Map()
+	const deletes = []
 	const uploads = new Map()
 	const prefix = 'site/private/'
 	const root = '/parent/'
@@ -40,17 +41,16 @@ export async function s3(t) {
 		if (!pathname.startsWith(root + prefix)) return error(res, 403, 'AccessDenied')
 		const key = pathname.slice(root.length)
 		const id = query.get('uploadId')
+		// Initiation can succeed at S3 even if Tessera never receives the upload ID.
+		const created = req.method === 'POST' && query.has('uploads') ? `upstream-${randomUUID()}` : null
+		if (created) uploads.set(created, { key, parts: new Map() })
 		if (key.startsWith(`${prefix}objects/`) && intercept?.method === req.method) {
 			const { handle } = intercept
 			intercept = undefined
 			await handle(key, res)
 			if (res.writableEnded || res.destroyed) return
 		}
-		if (req.method === 'POST' && query.has('uploads')) {
-			const uploadId = `upstream-${randomUUID()}`
-			uploads.set(uploadId, { key, parts: new Map() })
-			return res.end(`<InitiateMultipartUploadResult><UploadId>${uploadId}</UploadId></InitiateMultipartUploadResult>`)
-		}
+		if (created) return res.end(`<InitiateMultipartUploadResult><UploadId>${created}</UploadId></InitiateMultipartUploadResult>`)
 		if (id) {
 			const upload = uploads.get(id)
 			if (upload?.key !== key) return error(res, 404, 'NoSuchUpload')
@@ -91,6 +91,7 @@ export async function s3(t) {
 			return res.end()
 		}
 		if (req.method === 'DELETE') {
+			deletes.push(key)
 			objects.delete(key)
 			res.writeHead(204)
 			return res.end()
@@ -98,6 +99,15 @@ export async function s3(t) {
 		if (req.method !== 'HEAD' && req.method !== 'GET') return error(res, 400, 'InvalidRequest')
 		const bytes = objects.get(key)
 		if (!bytes) return error(res, 404, 'NoSuchKey')
+		if (req.headers.range) {
+			const range = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range)
+			if (!range || Number(range[2]) >= bytes.length) return error(res, 416, 'InvalidRange')
+			const part = bytes.subarray(Number(range[1]), Number(range[2]) + 1)
+			res.writeHead(206, {
+				'content-length': part.length, 'content-range': `bytes ${range[1]}-${range[2]}/${bytes.length}`, etag: etag(bytes),
+			})
+			return res.end(part)
+		}
 		res.writeHead(200, { 'content-length': bytes.length, etag: etag(bytes) })
 		res.end(req.method === 'GET' ? bytes : undefined)
 	})
@@ -108,7 +118,7 @@ export async function s3(t) {
 		server.close()
 	})
 	return {
-		objects, uploads, prefix,
+		objects, uploads, prefix, deletes,
 		env: {
 			NUXT_STORAGE_ENDPOINT: `http://127.0.0.1:${server.address().port}`,
 			NUXT_STORAGE_REGION: 'us-east-1', NUXT_STORAGE_BUCKET: 'parent', NUXT_STORAGE_PREFIX: prefix,
@@ -116,6 +126,9 @@ export async function s3(t) {
 		},
 		fail(method, status = 403) {
 			intercept = { method, handle: (_, res) => error(res, status, status === 200 ? 'InternalError' : 'AccessDenied') }
+		},
+		dropInitiationResponse() {
+			intercept = { method: 'POST', handle: (_, res) => res.destroy() }
 		},
 		async pause(method, start, during) {
 			const entered = Promise.withResolvers()

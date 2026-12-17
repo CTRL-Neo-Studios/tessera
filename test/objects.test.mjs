@@ -17,7 +17,7 @@ test('object storage', integration, async (t) => {
 	const parent = await s3(t)
 	const { api, request, sql, users, origin, stop, start } = await instance(t, ['operator', 'owner', 'member'], parent.env)
 	const [operator, owner, member] = users
-	const budgetBytes = 2 * firstPart
+	const budgetBytes = 4 * firstPart
 	await api(operator, 'PUT', `${storage}/capacity`, { capacityBytes: budgetBytes })
 	await api(operator, 'PUT', `${storage}/allocations`, { userId: owner.id, budgetBytes, bucketLimit: 20 })
 	await api(operator, 'POST', '/api/isometry/user-permissions', { userId: owner.id, permission: 'buckets.create' })
@@ -141,7 +141,9 @@ test('object storage', integration, async (t) => {
 		assert.deepEqual(job, { attempts: 1, deferred: true })
 		await sql`update storage_cleanup set "runAfter" = now() where "bucketId" = ${id}`
 		const [a, b] = await Promise.all([cleanup(), cleanup()])
-		assert.equal(a.cleaned + b.cleaned, 1)
+		// Nitro may share the same task result between simultaneous callers.
+		assert.equal(Math.max(a.cleaned, b.cleaned), 1)
+		assert.deepEqual(parent.deletes.filter(key => key === orphan), [orphan])
 		assert.equal(a.expired + b.expired, 0)
 		assert.equal(parent.objects.has(orphan), false)
 		assert.equal((await read(id, 'key')).toString(), 'old')
@@ -242,6 +244,7 @@ test('object storage', integration, async (t) => {
 		await api(member, 'DELETE', `${path(dest)}/object`, { key }, 403)
 		await share(dest, 'manager')
 		await api(member, 'DELETE', `${path(dest)}/object`, { key })
+		await remove(dest, key)
 		await usage(dest, 0, 0, 0)
 		await api(owner, 'GET', object(dest, key), undefined, 404)
 		assert.deepEqual((await list(dest)).objects, [])
@@ -249,6 +252,25 @@ test('object storage', integration, async (t) => {
 		assert.ok([...parent.objects].some(([physical, bytes]) => physical.includes(dest) && bytes.toString() === 'source'))
 		assert.equal((await read(source, key)).toString(), 'source')
 		await usage(source, 6)
+	})
+
+	await t.test('streamed single PUT preserves the full checksum and supports ranges across provider parts', async () => {
+		const boundary = 8 * 1024 * 1024
+		const bytes = Buffer.alloc(boundary + 3, 42)
+		bytes.write('end', boundary)
+		const id = await bucket('streamed', bytes.length)
+		const key = 'large'
+		const result = await api(owner, 'PUT', object(id, key), bytes)
+		assert.equal(result.checksum, digest(bytes).toString('hex'))
+		await usage(id, bytes.length)
+		const range = await request(owner, 'GET', object(id, key), undefined, { range: 'bytes=-4' })
+		assert.equal(range.status, 206)
+		assert.equal(range.headers.get('content-range'), `bytes ${boundary - 1}-${boundary + 2}/${bytes.length}`)
+		assert.equal(await range.text(), '*end')
+		const invalid = await request(owner, 'GET', object(id, key), undefined, { range: `bytes=${bytes.length}-` })
+		assert.equal(invalid.status, 416)
+		assert.equal(invalid.headers.get('content-range'), `bytes */${bytes.length}`)
+		await invalid.body?.cancel()
 	})
 
 	await t.test('duplicate and replaced multipart parts reserve once, with an ordered manifest and verified contents', async () => {
@@ -260,14 +282,20 @@ test('object storage', integration, async (t) => {
 		const created = await api(owner, 'POST', uploads, { key, metadata, contentType: 'video/mp4' })
 		assert.equal(parent.uploads.has(created.id), false)
 		const upload = `${uploads}/${created.id}`
+		await share(id, 'contributor')
+		await api(member, 'GET', `${upload}/parts`, undefined, 404)
 		const part = (n, data, status) => api(owner, 'PUT', `${upload}/parts?partNumber=${n}`, data, status)
 		const complete = (parts, status) => api(owner, 'POST', `${upload}/complete`, { parts: parts.map(({ partNumber, etag }) => ({ partNumber, etag })) }, status)
 		const head = Buffer.alloc(firstPart, 123)
 		const tail = Buffer.from('end')
-		const one = await part(1, head)
-		assert.deepEqual(await part(1, head), one)
-		await usage(id, 3, firstPart - 3)
-		const stale = await part(2, Buffer.from('last'))
+		let stale
+		const one = await parent.pause('PUT', () => part(1, head), async () => {
+			await usage(id, 3, firstPart - 3)
+			await part(1, Buffer.from('racing'), 409)
+			stale = await part(2, Buffer.from('last'))
+			await usage(id, 3, firstPart + 1)
+		})
+		assert.deepEqual(await part(2, Buffer.from('last')), stale)
 		await usage(id, 3, firstPart + 1)
 		await part(2, Buffer.from('longer'), 409)
 		const two = await part(2, tail)
@@ -287,6 +315,35 @@ test('object storage', integration, async (t) => {
 		const bytes = await read(id, key)
 		assert.ok(bytes.subarray(0, firstPart).equals(head))
 		assert.ok(bytes.subarray(firstPart).equals(tail))
+	})
+
+	await t.test('a provider error inside HTTP 200 completion preserves the old object and releases the upload', async () => {
+		const id = await bucket('completion-error')
+		await put(id, 'key', 'old')
+		const uploads = `${path(id)}/uploads`
+		const upload = `${uploads}/${(await api(owner, 'POST', uploads, { key: 'key' })).id}`
+		const { partNumber, etag } = await api(owner, 'PUT', `${upload}/parts?partNumber=1`, Buffer.from('replacement'))
+		parent.fail('POST', 200)
+		await api(owner, 'POST', `${upload}/complete`, { parts: [{ partNumber, etag }] }, 502)
+		await usage(id, 3)
+		await cleanup()
+		assert.equal(parent.uploads.size, 0)
+		assert.equal((await read(id, 'key')).toString(), 'old')
+	})
+
+	await t.test('a lost initiation response can be reconciled without aborting another upload', async () => {
+		const id = await bucket('lost-response')
+		const uploads = `${path(id)}/uploads`
+		const active = await api(owner, 'POST', uploads, { key: 'active' })
+		const [remote] = parent.uploads.keys()
+		parent.dropInitiationResponse()
+		await api(owner, 'POST', uploads, { key: 'lost' }, 502)
+		assert.equal(parent.uploads.size, 2)
+		await cleanup()
+		assert.deepEqual([...parent.uploads.keys()], [remote])
+		await api(owner, 'DELETE', `${uploads}/${active.id}`, {})
+		await cleanup()
+		assert.equal(parent.uploads.size, 0)
 	})
 
 	await t.test('empty objects and active uploads block bucket deletion; abort releases reserved bytes', async () => {

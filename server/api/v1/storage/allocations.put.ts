@@ -1,3 +1,4 @@
+import { defineEventHandler } from 'nuxt/server'
 import { z } from 'zod'
 import { lockGrant, provision, setAllocation } from '../../../storage/allocations'
 import { allocate, bytes, consoleSession, input, reject, userId } from '../../../storage/console'
@@ -6,7 +7,7 @@ const allocation = z.strictObject({ userId, budgetBytes: bytes, bucketLimit: z.i
 
 export default defineEventHandler(async (event) => {
 	const session = await consoleSession(event)
-	await requireAccess(event, allocate, session)
+	await requireAccess(session.authEvent, allocate, session)
 	const values = await input(event, allocation)
 	if (values.userId === session.user.id) reject(403, 'Another allocator must change your allocation')
 	await provision(session.user.id, async (tx, capacity) => {

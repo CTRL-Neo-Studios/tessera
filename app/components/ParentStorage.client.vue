@@ -5,6 +5,18 @@ async function checkStorage(probe = false) {
 }
 
 const { state: health, isLoading, error, execute } = useAsyncState(checkStorage, null, { resetOnExecute: false })
+const report = ref('')
+
+async function bind() {
+	await $fetch('/api/v1/storage/bind', { method: 'POST', body: {} })
+	report.value = 'The parent marker matches this instance.'
+}
+
+async function cleanup() {
+	const result = await $fetch('/api/v1/storage/cleanup', { method: 'POST', body: {} })
+	report.value = `${result.expired} uploads expired · ${result.cleaned} revisions reclaimed · ${result.failed} failed.`
+	if (result.failed) report.value += ' Check parent access and retry after 10 minutes.'
+}
 </script>
 
 <template>
@@ -26,6 +38,23 @@ const { state: health, isLoading, error, execute } = useAsyncState(checkStorage,
 				<UButton v-else-if="error" label="Retry" color="neutral" variant="outline" :loading="isLoading" @click="execute()" />
 				<span v-if="health?.location" class="text-xs text-muted">Writes, reads and deletes a temporary object.</span>
 			</div>
+			<div v-if="health?.location" class="flex flex-wrap gap-3">
+				<StorageDialog
+					title="Bind parent storage?" submit="Bind or verify" success="Parent verified"
+					description="On first use, this writes an instance marker to the empty prefix shown above. Use this prefix only with this database. If already bound, this verifies the marker."
+					:save="bind" @open="report = ''"
+				>
+					<template #trigger><UButton label="Bind or verify" color="neutral" variant="outline" :disabled="isLoading" /></template>
+				</StorageDialog>
+				<StorageDialog
+					title="Run storage cleanup?" submit="Run cleanup" success="Cleanup pass finished"
+					description="Release expired reservations and remove abandoned uploads and revisions retired at least seven days ago. This permanently removes eligible bytes."
+					:save="cleanup" @open="report = ''"
+				>
+					<template #trigger><UButton label="Run cleanup" color="neutral" variant="outline" :disabled="isLoading" /></template>
+				</StorageDialog>
+			</div>
+			<p v-if="report" role="status">{{ report }}</p>
 		</div>
 	</section>
 </template>

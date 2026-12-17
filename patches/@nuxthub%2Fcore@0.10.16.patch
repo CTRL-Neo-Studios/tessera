@@ -17,10 +17,10 @@ index 5e10ec016af80717d95a1161bf47a7104e160668..86a5113a46f580f997079a07ffa00fa3
 +    listUploadIds(pathname: string): Promise<string[]>;
 +};
 diff --git a/dist/blob/lib/drivers/s3.mjs b/dist/blob/lib/drivers/s3.mjs
-index 98c4508537dec9b5a844927ec894dc6101a982c7..ea4d832ad1f5c01f5d1800cc8b2da1b0b1ad0977 100644
+index 98c4508537dec9b5a844927ec894dc6101a982c7..185f9ece3e4ea10549bb5f0b65450295095ce33b 100644
 --- a/dist/blob/lib/drivers/s3.mjs
 +++ b/dist/blob/lib/drivers/s3.mjs
-@@ -24,6 +24,51 @@ const xmlTagContentRequired = (xml, tag) => {
+@@ -24,6 +24,53 @@ const xmlTagContentRequired = (xml, tag) => {
    if (!content) throw new Error(`Missing <${tag}> in XML.`);
    return content;
  };
@@ -39,6 +39,8 @@ index 98c4508537dec9b5a844927ec894dc6101a982c7..ea4d832ad1f5c01f5d1800cc8b2da1b0
 +    xml += decoder.decode(chunk, { stream: true });
 +  }
 +  xml = (xml + decoder.decode()).trim().replace(/^<\?xml\s[^<>]*\?>\s*/, "");
++  // Some S3 endpoints omit the Result suffix on initiation.
++  if (root === "InitiateMultipartUploadResult" && /^<InitiateMultipartUpload[\s>]/.test(xml)) root = "InitiateMultipartUpload";
 +  const match = xml.match(new RegExp(`^<${root}(?:\\s[^<>]*)?>([\\s\\S]*)</${root}>$`));
 +  if (!match || /<Error\b/.test(xml)) throw new Error(`Invalid S3 ${root}`);
 +  // Missing or malformed records must never be mistaken for an empty listing.
@@ -72,7 +74,7 @@ index 98c4508537dec9b5a844927ec894dc6101a982c7..ea4d832ad1f5c01f5d1800cc8b2da1b0
  const xmlTag = (tag, content) => {
    return `<${tag}>${content}</${tag}>`;
  };
-@@ -62,12 +107,22 @@ function mapS3ObjectToBlob(object) {
+@@ -62,12 +109,22 @@ function mapS3ObjectToBlob(object) {
  export function createDriver(options) {
    const baseEndpoint = options.endpoint ?? `https://${options.bucket}.s3.${options.region}.amazonaws.com`;
    const bucketUrl = options.endpoint && options.bucket ? `${baseEndpoint}/${options.bucket}` : baseEndpoint;
@@ -96,7 +98,7 @@ index 98c4508537dec9b5a844927ec894dc6101a982c7..ea4d832ad1f5c01f5d1800cc8b2da1b0
    return {
      name: "s3",
      options,
-@@ -87,10 +142,18 @@ export function createDriver(options) {
+@@ -87,10 +144,18 @@ export function createDriver(options) {
        }
        const res = await aws.fetch(`${bucketUrl}?${params}`);
        if (!res.ok) {
@@ -117,7 +119,7 @@ index 98c4508537dec9b5a844927ec894dc6101a982c7..ea4d832ad1f5c01f5d1800cc8b2da1b0
        return {
          blobs: objects.map(mapS3ObjectToBlob),
          hasMore: isTruncated,
-@@ -98,6 +161,68 @@ export function createDriver(options) {
+@@ -98,6 +163,68 @@ export function createDriver(options) {
          folders: listOptions?.folded ? prefixes : void 0
        };
      },
@@ -186,7 +188,7 @@ index 98c4508537dec9b5a844927ec894dc6101a982c7..ea4d832ad1f5c01f5d1800cc8b2da1b0
      async get(pathname) {
        const res = await aws.fetch(getObjectUrl(bucketUrl, pathname));
        if (res.status === 404) {
-@@ -152,8 +277,8 @@ export function createDriver(options) {
+@@ -152,8 +279,8 @@ export function createDriver(options) {
          body: processedBody
        });
        if (!res.ok) {
@@ -197,7 +199,7 @@ index 98c4508537dec9b5a844927ec894dc6101a982c7..ea4d832ad1f5c01f5d1800cc8b2da1b0
        }
        const etag = res.headers.get("ETag") || "";
        return {
-@@ -234,12 +359,8 @@ export function createDriver(options) {
+@@ -234,12 +361,8 @@ export function createDriver(options) {
          method: "POST",
          headers
        });
@@ -212,7 +214,7 @@ index 98c4508537dec9b5a844927ec894dc6101a982c7..ea4d832ad1f5c01f5d1800cc8b2da1b0
        return createMultipartUploadObject(aws, bucketUrl, pathname, uploadId, mpuOptions);
      },
      async resumeMultipartUpload(pathname, uploadId) {
-@@ -274,8 +395,8 @@ function createMultipartUploadObject(aws, bucketUrl, pathname, uploadId, mpuOpti
+@@ -274,8 +397,8 @@ function createMultipartUploadObject(aws, bucketUrl, pathname, uploadId, mpuOpti
          }
        );
        if (!res.ok) {
@@ -223,7 +225,7 @@ index 98c4508537dec9b5a844927ec894dc6101a982c7..ea4d832ad1f5c01f5d1800cc8b2da1b0
        }
        const etag = res.headers.get("ETag");
        if (!etag) {
-@@ -288,10 +409,8 @@ function createMultipartUploadObject(aws, bucketUrl, pathname, uploadId, mpuOpti
+@@ -288,10 +411,8 @@ function createMultipartUploadObject(aws, bucketUrl, pathname, uploadId, mpuOpti
          `${objectUrl}?uploadId=${encodeURIComponent(uploadId)}`,
          { method: "DELETE" }
        );
@@ -236,7 +238,7 @@ index 98c4508537dec9b5a844927ec894dc6101a982c7..ea4d832ad1f5c01f5d1800cc8b2da1b0
      },
      async complete(uploadedParts) {
        if (!Array.isArray(uploadedParts) || uploadedParts.length === 0) {
-@@ -311,12 +430,8 @@ function createMultipartUploadObject(aws, bucketUrl, pathname, uploadId, mpuOpti
+@@ -311,12 +432,8 @@ function createMultipartUploadObject(aws, bucketUrl, pathname, uploadId, mpuOpti
            )
          }
        );

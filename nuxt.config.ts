@@ -1,5 +1,8 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
-const stream = { security: { requestSizeLimiter: false, xssValidator: false } } as const
+const stream = {
+	headers: { 'cache-control': 'private, no-store' },
+	security: { requestSizeLimiter: false, xssValidator: false },
+} as const
 
 export default defineNuxtConfig({
 	modules: [
