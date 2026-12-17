@@ -4,6 +4,6 @@ export default defineEventHandler(() => {
 	const { isometry } = useRuntimeConfig()
 	return {
 		registration: isometry.allowSignUp === true,
-		mail: Boolean(isometry.smtpUrl && isometry.mailFrom),
+		mail: Boolean(isometry.smtpHost && isometry.mailFrom),
 	}
 })

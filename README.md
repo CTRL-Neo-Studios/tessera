@@ -38,7 +38,7 @@ For transfer verification use a disposable test parent, not a production bucket.
 
 ## Onboard members
 
-1. Set `NUXT_ISOMETRY_SMTP_URL` and `NUXT_ISOMETRY_MAIL_FROM`. Use `smtp://127.0.0.1:1025` with Mailpit locally, or a TLS relay such as `smtps://user:password@mail.example.com:465`. URL-encode credentials.
+1. Set `NUXT_ISOMETRY_SMTP_HOST` to the relay hostname, `NUXT_ISOMETRY_SMTP_PORT` to its port and `NUXT_ISOMETRY_MAIL_FROM` to the verified sender. Set `NUXT_ISOMETRY_SMTP_SECURE=false` for STARTTLS (587) or `true` for implicit TLS (465). Supply `NUXT_ISOMETRY_SMTP_USER` and `NUXT_ISOMETRY_SMTP_PASSWORD` without URL encoding. For local Mailpit use `127.0.0.1`, port `1025`, `false` and leave both credentials blank.
 2. Registration is closed by default. Restrict access to the onboarding group before setting `NUXT_ISOMETRY_ALLOW_SIGN_UP=true` and restarting. **Anyone who can reach the instance can register while open.**
 3. Create an account at `/signin`, follow the verification email, then sign in. Add a named passkey from Account. A device PIN or biometric check is required. Keep password access for recovery.
 4. Copy the local account ID from Account. Set `NUXT_ISOMETRY_ADMIN_USER_IDS='["the-local-id"]'` in the server environment. No account becomes an operator automatically. Set `NUXT_ISOMETRY_ALLOW_SIGN_UP=false` and restart. Keep SMTP configured for verification resends and password recovery.

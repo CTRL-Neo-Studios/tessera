@@ -1,4 +1,4 @@
-import { parser } from 'sax'
+import sax from 'sax'
 import { blocks, type Payload } from '../storage/writes'
 import { fail } from './error'
 
@@ -34,7 +34,7 @@ export async function parseManifest(payload: Payload, root: 'Delete' | 'Complete
 	let depth = 0
 	let seen = false
 	const options = { position: false, strictEntities: true }
-	const reader = parser(true, options)
+	const reader = sax.parser(true, options)
 	reader.ondoctype = reader.onsgmldeclaration = reader.onerror = malformed
 	reader.onopentag = ({ name, attributes }) => {
 		depth++
