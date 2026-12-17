@@ -7,7 +7,7 @@ const allocation = z.strictObject({ userId, budgetBytes: bytes, bucketLimit: z.i
 
 export default defineEventHandler(async (event) => {
 	const session = await consoleSession(event)
-	await requireAccess(session.authEvent, allocate, session)
+	await requireAccess(event, allocate, session)
 	const values = await input(event, allocation)
 	if (values.userId === session.user.id) reject(403, 'Another allocator must change your allocation')
 	await provision(session.user.id, async (tx, capacity) => {

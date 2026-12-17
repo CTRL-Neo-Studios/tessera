@@ -1,5 +1,5 @@
 import { gate } from '@type32/nuxt-cs-utils/runtime'
-import { createError, getRequestHeader, getRouterParam, readBody, useRuntimeConfig, type NuxtRequestEvent, type RequestEvent } from 'nuxt/server'
+import { createError, getRequestHeader, getRouterParam, readBody, useRuntimeConfig, type RequestEvent } from 'nuxt/server'
 import { z } from 'zod'
 
 export function reject(status: number, statusText: string): never {
@@ -8,16 +8,14 @@ export function reject(status: number, statusText: string): never {
 
 export async function consoleSession(event: RequestEvent, contentType = 'application/json') {
 	event.res.headers.set('Cache-Control', 'private, no-store')
-	// Isometry and Better Auth still expect the configured builder's event.
-	const authEvent = event as NuxtRequestEvent
-	const { user } = await requireUserSession(authEvent)
+	const { user } = await requireUserSession(event)
 	const { isometry, public: { siteUrl } } = useRuntimeConfig()
 	if (event.req.method !== 'GET') {
 		if (!siteUrl || getRequestHeader(event, 'origin') !== new URL(siteUrl).origin) reject(403, 'Invalid origin')
 		if (getRequestHeader(event, 'content-type')?.split(';')[0]?.trim() !== contentType) reject(415, `Expected ${contentType}`)
 	}
 	const operator = Array.isArray(isometry.adminUserIds) && isometry.adminUserIds.includes(user.id)
-	return { user, operator, authEvent }
+	return { user, operator }
 }
 
 export const allocate = defineAccessPolicy<{ operator: boolean }>('allocations.manage', [
