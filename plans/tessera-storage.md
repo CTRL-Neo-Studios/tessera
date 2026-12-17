@@ -1,6 +1,6 @@
 # CTRL Tessera — storage architecture and first release plan
 
-**Status:** Phases 0–5 complete with local S3 and PostgreSQL · Phase 6 planned · **Deployment:** one self-hosted Nuxt/Nitro Node application, PostgreSQL and one private S3 parent bucket
+**Status:** Phases 0–6 complete with local S3 and PostgreSQL · **Deployment:** one self-hosted Nuxt/Nitro Node application, PostgreSQL and one private S3 parent bucket
 
 An operator connects MEGA S4 or another S3-compatible provider once. A member with an allocation creates a virtual bucket, issues a scoped key and copies working client settings. No member needs a provider account, the parent credentials or an IAM policy document.
 
@@ -149,7 +149,7 @@ Use a fresh disposable PostgreSQL database, apply migrations, build, then run `T
 - [x] Implement shared reads, writes, listings, copies, deletes, multipart reservations and durable cleanup with NuxtHub primitives.
 - [x] Test racing overwrites, duplicate parts, disconnects, quota exhaustion, provider failures and a restart between upload and commit. Verify old data survives and space is reclaimed exactly once.
 
-The [session API](../README.md#object-api) uses one writer per key. Independent multipart parts can transfer in parallel. An operator binds the parent explicitly and runs the `storage:cleanup` Nitro task. Retired revisions have a seven-day recovery window. Automated scheduling and restore drills remain Phase 6.
+The [session API](../README.md#object-api) uses one writer per key. Independent multipart parts can transfer in parallel. An operator binds the parent explicitly and runs the `storage:cleanup` Nitro task. Retired revisions have a seven-day recovery window.
 
 ### 4. Issue keys and serve S3 clients — complete
 
@@ -171,10 +171,12 @@ TESSERA_TEST_GATEWAY=1 TESSERA_TEST_DATABASE_URL="$DATABASE_URL" NODE_PATH="$too
 
 See [Browse files](../README.md#browse-files) for prefix search, supported previews and the distinction between bucket membership and expiring downloads.
 
-### 6. Prove production recovery
+### 6. Prove production recovery — complete locally
 
-- [ ] Schedule cleanup and reconciliation, expose actionable health and audit information, and document private configuration, reverse proxy behavior, key rotation and backup retention.
-- [ ] Restore PostgreSQL, encryption keys and corresponding immutable bytes into an isolated instance. Verify object contents, usage and revocations before enabling writes or cleanup. Do not allow a database rollback to silently restore revoked access.
+- [x] Schedule cleanup and reconciliation, expose actionable health and audit information, and document private configuration, reverse proxy behavior, key rotation and backup retention.
+- [x] Restore PostgreSQL, encryption keys and corresponding immutable bytes into an isolated instance. Verify object contents, usage and revocations before enabling writes or cleanup. Do not allow a database rollback to silently restore revoked access.
+
+Use the [offline recovery procedure](../README.md#backups-and-recovery). Portable backups exclude activation. The clone must pass full byte verification and quarantine restored identities before serving. In-place database rewinds are unsupported. Repeat the drill on the deployment's actual provider and backup infrastructure before enabling scheduled cleanup.
 
 **Release gate:** A member provisions an isolated bucket and uses it from the target clients without seeing provider credentials. Offboarding reliably invalidates their keys and warns managers. Failed writes, restarts and tested recovery preserve committed files and quota accounting.
 

@@ -85,7 +85,8 @@ export function quotedEtag(value: string | undefined) {
 	return `"${tag}"`
 }
 
-export async function publish(parent: Parent, row: Upload, expected: string | undefined, checksum: string, source?: typeof revision.$inferSelect) {
+export async function publish(parent: Parent, row: Upload, expected: string | undefined, checksum: string,
+	partSizes: number[] | null = null, source?: typeof revision.$inferSelect) {
 	const { id, bucketId, actorId, key, size, contentType, metadata } = row
 	const head = await provider(() => parent.driver.head(parent.path(bucketId, id)))
 	const etag = quotedEtag(expected)
@@ -99,7 +100,7 @@ export async function publish(parent: Parent, row: Upload, expected: string | un
 		const pending = await activeUpload(tx, row, id)
 		const previous = await current(tx, bucketId, key)
 		if ((previous?.id ?? null) !== pending.baseRevisionId) reject(409, 'Object changed during upload')
-		const [saved] = await tx.insert(revision).values({ id, bucketId, key, size, etag, checksum, contentType, metadata })
+		const [saved] = await tx.insert(revision).values({ id, bucketId, key, size, etag, checksum, partSizes, contentType, metadata })
 			.returning({ createdAt: revision.createdAt })
 		await tx.insert(object).values({ bucketId, key, revisionId: id }).onConflictDoUpdate({
 			target: [object.bucketId, object.key], set: { revisionId: id },
@@ -124,7 +125,7 @@ export async function copyObject(parent: Parent, scope: Scope, sourceBucketId: s
 	const row = await begin(scope, { key, metadata: source.metadata, contentType: source.contentType }, source.size, false)
 	return attempt(row, async () => {
 		const etag = await provider(() => parent.driver.copy(parent.path(source.bucketId, source.id), parent.path(row.bucketId, row.id)))
-		return publish(parent, row, etag, source.checksum, source)
+		return publish(parent, row, etag, source.checksum, source.partSizes, source)
 	})
 }
 

@@ -58,13 +58,13 @@ async function reclaim(parent: Parent, item: typeof job.$inferSelect) {
 }
 
 export async function cleanup(config: Parameters<typeof boundParent>[0]) {
+	const parent = await boundParent(config)
 	const results = { expired: 0, cleaned: 0, failed: 0 }
 	const stale = await db.select({ id: upload.id, bucketId: upload.bucketId }).from(upload)
 		.where(lte(upload.expiresAt, now)).orderBy(upload.expiresAt).limit(100)
 	for (const row of stale) {
 		if (await discard(row.bucketId, row.id, true)) results.expired++
 	}
-	const parent = await boundParent(config)
 	for (let i = 0; i < 100; i++) {
 		const item = await claim()
 		if (!item) break

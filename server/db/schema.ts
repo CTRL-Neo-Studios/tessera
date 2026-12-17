@@ -60,6 +60,7 @@ export const objectRevision = pgTable('object_revision', {
 	size: bytes(),
 	etag: text().notNull(),
 	checksum: text().notNull(),
+	partSizes: integer().array(),
 	...attributes,
 	createdAt: instant().defaultNow().notNull(),
 	retiredAt: instant(),
@@ -130,3 +131,22 @@ export const storageCleanup = pgTable('storage_cleanup', {
 	runAfter: instant().notNull(),
 	attempts: integer().notNull().default(0),
 }, t => [index('storage_cleanup_due_idx').on(t.runAfter)])
+
+// Local to a running installation. Never include its row in a portable backup.
+export const storageActivation = pgTable('storage_activation', {
+	id: integer().primaryKey().default(1),
+	database: text().notNull().default(sql`current_database()`),
+	relation: text().notNull().default(sql`to_regclass('public.storage_activation')::oid::text`),
+	lastRevision: uuid(),
+	nextCleanup: instant(),
+	nextReconcile: instant(),
+}, t => [check('singleton', sql`${t.id} = 1`)])
+
+export const storageAudit = pgTable('storage_audit', {
+	id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+	at: instant().notNull().defaultNow(),
+	actorId: text(),
+	action: text().notNull(),
+	resource: text(),
+	outcome: text().notNull(),
+}, t => [index('storage_audit_action_idx').on(t.action, t.at)])

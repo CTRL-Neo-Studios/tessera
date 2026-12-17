@@ -5,6 +5,9 @@ async function checkStorage(probe = false) {
 }
 
 const { state: health, isLoading, error, execute } = useAsyncState(checkStorage, null, { resetOnExecute: false })
+const { state: status, isLoading: refreshing, error: statusError, execute: refresh } = useAsyncState(
+	() => $fetch('/api/v1/storage/status', { retry: false }), null, { resetOnExecute: false },
+)
 const report = ref('')
 
 async function bind() {
@@ -12,10 +15,19 @@ async function bind() {
 	report.value = 'The parent marker matches this instance.'
 }
 
-async function cleanup() {
-	const result = await $fetch('/api/v1/storage/cleanup', { method: 'POST', body: {} })
-	report.value = `${result.expired} uploads expired · ${result.cleaned} revisions reclaimed · ${result.failed} failed.`
-	if (result.failed) report.value += ' Check parent access and retry after 10 minutes.'
+async function run(task: 'cleanup' | 'reconcile') {
+	try {
+		if (task === 'cleanup') {
+			const result = await $fetch('/api/v1/storage/cleanup', { method: 'POST', body: {} })
+			report.value = `${result.expired} uploads expired · ${result.cleaned} revisions reclaimed · ${result.failed} failed.`
+			if (result.failed) report.value += ' Check parent access and retry after 10 minutes.'
+		} else {
+			const result = await $fetch('/api/v1/storage/reconcile', { method: 'POST', body: {} })
+			report.value = `${result.checked} checked · ${result.issues} issues. ${result.detail}`
+		}
+	} finally {
+		void refresh()
+	}
 }
 </script>
 
@@ -42,19 +54,68 @@ async function cleanup() {
 				<StorageDialog
 					title="Bind parent storage?" submit="Bind or verify" success="Parent verified"
 					description="On first use, this writes an instance marker to the empty prefix shown above. Use this prefix only with this database. If already bound, this verifies the marker."
-					:save="bind" @open="report = ''"
+					:save="bind" @open="report = ''" @saved="refresh()"
 				>
 					<template #trigger><UButton label="Bind or verify" color="neutral" variant="outline" :disabled="isLoading" /></template>
 				</StorageDialog>
 				<StorageDialog
 					title="Run storage cleanup?" submit="Run cleanup" success="Cleanup pass finished"
 					description="Release expired reservations and remove abandoned uploads and revisions retired at least seven days ago. This permanently removes eligible bytes."
-					:save="cleanup" @open="report = ''"
+					:save="() => run('cleanup')" @open="report = ''"
 				>
 					<template #trigger><UButton label="Run cleanup" color="neutral" variant="outline" :disabled="isLoading" /></template>
 				</StorageDialog>
+				<StorageDialog
+					title="Run reconciliation?" submit="Run reconciliation" success="Reconciliation pass finished"
+					description="Check storage records against parent storage and report discrepancies."
+					:save="() => run('reconcile')" @open="report = ''"
+				>
+					<template #trigger><UButton label="Run reconciliation" color="neutral" variant="outline" :disabled="isLoading" /></template>
+				</StorageDialog>
 			</div>
-			<p v-if="report" role="status">{{ report }}</p>
+			<p v-if="report" role="status" class="wrap-anywhere">{{ report }}</p>
+			<div class="flex items-center justify-between gap-3 border-t pt-4">
+				<h3>Maintenance</h3>
+				<UButton label="Refresh status" color="neutral" variant="outline" :loading="refreshing" @click="refresh()" />
+			</div>
+			<p v-if="statusError" role="alert">Could not load storage status. Check your connection and operator access.</p>
+			<p v-else-if="!status" role="status">Loading storage status…</p>
+			<template v-else>
+				<p class="text-muted">
+					{{ status.scheduled ? 'Cleanup every 10 minutes · Reconciliation hourly' : 'Scheduling off · Run maintenance manually.' }}
+				</p>
+				<div>
+					<p>{{ status.queue.expired }} expired uploads · {{ status.queue.pending }} pending cleanup jobs · {{ status.queue.due }} due now</p>
+					<p v-if="status.queue.expired || status.queue.due" class="text-muted">Run cleanup to release expired reservations and reclaim eligible bytes.</p>
+					<p v-if="status.queue.retry" role="alert" class="text-primary">
+						{{ status.queue.retry }} in progress or waiting for retry. If this persists, test the connection and retry cleanup after 10 minutes.
+					</p>
+				</div>
+				<div v-for="task in status.maintenance" :key="task.action" class="wrap-anywhere">
+					<p>
+						{{ task.action === 'storage:cleanup' ? 'Cleanup' : 'Reconciliation' }} ·
+						<template v-if="task.last">
+							{{ task.last.outcome }} · <time :datetime="task.last.at">{{ new Date(task.last.at).toLocaleString() }}</time>
+						</template>
+						<template v-else>No run recorded</template>
+					</p>
+					<p v-if="task.last?.resource" class="text-muted">{{ task.last.resource }}</p>
+					<p v-if="task.last?.outcome === 'failed'" role="alert" class="text-primary">Test the connection, verify the parent binding and retry.</p>
+					<p v-else-if="task.last?.outcome === 'warning'" role="alert" class="text-primary">Review the reported issues before running maintenance again.</p>
+					<p v-if="task.stale" role="alert" class="text-primary">No recent scheduled run. Check the scheduler and run manually.</p>
+				</div>
+				<details class="border-t pt-3">
+					<summary class="cursor-pointer">Recent audit events ({{ status.recent.length }})</summary>
+					<p v-if="!status.recent.length" class="pt-2 text-muted">No storage events recorded.</p>
+					<ol class="divide-y">
+						<li v-for="event in status.recent" :key="event.id" class="py-2 wrap-anywhere">
+							<p>{{ event.action }} · {{ event.outcome }} · <time :datetime="event.at">{{ new Date(event.at).toLocaleString() }}</time></p>
+							<p class="text-xs text-muted">Actor: {{ event.actorId ?? 'Not recorded' }}</p>
+							<p v-if="event.resource" class="text-xs text-muted">{{ event.resource }}</p>
+						</li>
+					</ol>
+				</details>
+			</template>
 		</div>
 	</section>
 </template>

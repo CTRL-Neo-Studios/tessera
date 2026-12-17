@@ -32,7 +32,7 @@ On **Account → Parent storage**, operators see a read-only prefix check. **Tes
 
 Before transferring objects, choose **Bind or verify**. Only bind a dedicated empty prefix with no external writers. Tessera writes `<prefix>.tessera` with a conditional PUT and records the location in PostgreSQL. Preserve this marker with the database. Changing the endpoint, region, bucket or prefix, or losing the marker, blocks transfers. Credentials can rotate. Grant list, read, write and delete under the prefix, `s3:AbortMultipartUpload` and `s3:ListBucketMultipartUploads` for interrupted uploads.
 
-**Run cleanup** releases expired writes and retries abandoned uploads and retired objects in batches of up to 100 each. Run it regularly; scheduling is not yet enabled. Failed jobs become eligible again after ten minutes. Replacements and deletes release logical space immediately; old bytes remain protected for seven days. Do not clean up while restoring a backup. Keep independent backups if your recovery window exceeds seven days.
+**Run cleanup** releases expired writes and retries abandoned uploads and retired objects in batches of up to 100 each. Failed jobs become eligible again after ten minutes. Replacements and deletes release logical space immediately; old bytes remain protected for seven days. This is not a backup. [Verify recovery](#backups-and-recovery) before enabling scheduled deletion.
 
 For transfer verification use a disposable test parent, not a production bucket. Export the same six settings, grant read/write/delete under the test prefix plus `s3:AbortMultipartUpload`, and run `node --expose-gc scripts/transfer.mjs` with Node 24. The test uploads 8, 32 and 96 MiB objects, copies the largest, checks ranges and cancellation, and removes its own keys. See [the storage plan](plans/tessera-storage.md) for scope and limits.
 
@@ -102,10 +102,42 @@ Routes below are relative to `/api/v1/buckets/:id`. Use the same session and ori
 - `POST /share` takes `{ key, checksum, accessKeyId }` using the listed checksum and your own read key. Returns `{ url, expiresAt }`. Treat the signed URL as a secret.
 - A pending write holds its key. Competing writes or deletes return 409. Interrupted single writes expire after 15 minutes, idle multipart uploads after 24 hours. Resume with the same account. Checksums are hex SHA-256 for single writes, or SHA-256 of concatenated binary part digests followed by `-<part count>` for explicit multipart.
 
-Operators can also `POST {}` to `/api/v1/storage/bind` or `/api/v1/storage/cleanup`. For integration tests use a disposable, migrated, unbound PostgreSQL database with no accounts. After building, run `TESSERA_TEST_DATABASE_URL="$DATABASE_URL" node --test --test-concurrency=1 test/*.test.mjs`.
+Operators can `POST {}` to `/api/v1/storage/bind`, `/api/v1/storage/cleanup` or `/api/v1/storage/reconcile`, and `GET /api/v1/storage/status`. For integration tests use a disposable, migrated, unbound PostgreSQL database with no accounts. After building, run `TESSERA_TEST_DATABASE_URL="$DATABASE_URL" node --test --test-concurrency=1 test/*.test.mjs`.
 
 ## Deployment
 
 For production, run `bun run build` without secrets. Supply `DATABASE_URL` when migrating and when starting `node .output/server/index.mjs`. Do not rely on `.env` being loaded by the built server. Preserve the public origin through the reverse proxy and never cache authenticated pages or `/api/auth/**`.
 
 Rate limits share a bucket per endpoint unless a client IP is available. Only set `NUXT_ISOMETRY_TRUSTED_IP_HEADER` if the server is reachable exclusively through a trusted proxy that overwrites that header with the client IP.
+
+Keep database credentials, SMTP, parent settings, `NUXT_APP_SECRET` and `NUXT_S3_ENCRYPTION_KEYS` in a private runtime secret store, not in client configuration or images. Rotate the upstream credentials against the **same** location, verify the marker and probe before revoking the old pair. Rotate issued-key encryption separately as described in [Connect S3 clients](#connect-s3-clients). Keep old versions in secure backup escrow while any retained snapshot needs them.
+
+Terminate HTTPS on the trusted proxy. Preserve `Origin` for console changes, stream uploads and range responses without rewriting the signed request, and allow time for parent verification. Apply streaming limits to the S3 paths and binary console `PUT` routes (`object`, `uploads/:uploadId/parts`), not to the whole API. Do not log cookies, authorization, request bodies or query strings. Never expose Nitro development or task endpoints.
+
+### Maintenance
+
+Apply `0004_recovery` with `bunx nuxt-db migrate` before starting the new image. Scheduling is **off by default**. After a restore drill, set `NUXT_STORAGE_SCHEDULED=true` and restart a continuously running Node instance. Nitro schedules cleanup every ten minutes and reconciliation at five past each hour. PostgreSQL coordinates replicas. No worker runs during downtime; check **Account → Parent storage → Maintenance** after a restart. Manual controls work with scheduling off.
+
+- Reconciliation checks the accounting totals and mappings, then checks size and ETag for up to 100 live revisions, continuing from the last batch. It reports drift, not full byte integrity. It never adopts unknown objects, rewrites counters or deletes discrepancies. On warnings, disable scheduling, isolate writers, check parent access and compare the reported IDs against trusted backups. Do not run cleanup to repair a mismatch.
+- Monitor expired writes, retries, the last results and missing scheduled runs. The 20 most recent audit events show changes to storage, access and committed objects plus maintenance outcomes. IDs identify resources, not filenames. Direct database and identity changes can lack an actor. Keep the audit table private; export events off-host for longer-term evidence. The database log is not tamper-proof and rolls back with the database.
+
+### Backups and recovery
+
+Use PostgreSQL 16+ client tools matching the server, with credentials supplied privately through libpq. **Never roll back a serving database in place.** The supported restore uses a new empty database with no activation row. An arbitrary physical rewind of the same database can also rewind its activation and revocation records; no check inside that database can independently establish freshness. Keep such snapshots disconnected and export a logical backup as below.
+
+1. Drain writes, stop all workers and pause provider lifecycle deletion. Save the database and **exclude the local activation row**:
+   ```sh
+   umask 077
+   pg_dump -Fc --exclude-table-data=public.storage_activation -f tessera.dump
+   ```
+   Save the matching `.tessera` marker and immutable `objects/` tree including the original ETags with the snapshot. Keep independent encrypted, versioned copies for at least as long as the oldest database backup and test each rotation. Seven-day delayed deletion on the live parent is not sufficient. Retain the matching release and key ring separately.
+2. In isolation, restore to an empty database using `pg_restore --exit-on-error --no-owner --no-acl -d "$PGDATABASE" tessera.dump`. Restore bytes to a **new non-overlapping namespace** preserving relative paths. Do not point at an alias of production. Use provider-native snapshots or an ETag-preserving copy. Do not bind an empty prefix or invent a new marker.
+3. With all servers stopped, export the restored `DATABASE_URL`, six `NUXT_STORAGE_*` parent settings, `NUXT_STORAGE_SCHEDULED=false` and the backed-up `NUXT_S3_ENCRYPTION_KEYS`. Run `node scripts/recover.mjs` from the matching checkout. It checks the marker, budgets, usage, reservations, revision mappings and active key envelopes, then streams every live file to verify length, ETag and SHA-256. This incurs a full read. Older composite checksums without saved boundaries require the original part lengths if the common 5, 8 and 16 MiB layouts do not match. Recover those lengths from trusted records; never replace a failing checksum with a new one.
+4. Review the reported instance ID and totals. Activation **permanently clears restored sessions, sign-in methods, verification tokens, grants, memberships and pending uploads in the clone**, revokes every restored S3 key and suspends all restored accounts. Bucket ownership and committed files remain. Supply a fresh, trusted `TESSERA_RECOVERY_EMAIL` and random `TESSERA_RECOVERY_PASSWORD` (24–128 characters) privately. Run `node scripts/recover.mjs --activate INSTANCE_ID` with the reported ID. It repeats verification, creates a new operator identity and checks revocations before unlocking in one transaction. A failed check leaves the clone locked.
+5. Remove recovery secrets. Use **only** the new operator ID printed by the command in `NUXT_ISOMETRY_ADMIN_USER_IDS`, a new `NUXT_APP_SECRET`, new encryption key and closed registration. Start privately with scheduling off. Verify sign-in, audit, accounting and downloads. Check independent offboarding records before admitting anyone; use fresh verified accounts and operator bucket recovery for suspended owners. Reissue keys and links. Never bulk-restore identities. Take a new backup before reopening traffic and enabling cleanup.
+
+Run the isolated drill with a **disposable** migrated test database, a role with `CREATEDB`, and `pg_dump`/`pg_restore` on `PATH` after building:
+
+```sh
+TESSERA_TEST_DATABASE_URL="$DATABASE_URL" TESSERA_TEST_RECOVERY=1 node --test test/recovery.test.mjs
+```

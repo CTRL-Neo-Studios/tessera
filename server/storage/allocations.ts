@@ -1,5 +1,6 @@
 import { and, count, eq, ne, sql } from 'drizzle-orm'
 import { db, schema } from 'hub:db'
+import { auditActor } from './audit'
 import { reject } from './console'
 
 const { storageInstance: instance, storageAllocation: allocation, bucket, user, isometryUserPermission: grant } = schema
@@ -13,7 +14,8 @@ export function provision<T>(actorId: string, change: (tx: Transaction, capacity
 	return db.transaction(async (tx) => {
 		const [settings] = await tx.select().from(instance).for('update')
 		if (!settings) reject(503, 'Storage is not initialized')
-		const [actor] = await tx.select({ suspended, verified: user.emailVerified }).from(user).where(eq(user.id, actorId)).for('share')
+		const [actor] = await tx.select({ id: auditActor(user.id), suspended, verified: user.emailVerified })
+			.from(user).where(eq(user.id, actorId)).for('share')
 		if (!actor?.verified || actor.suspended) reject(403, 'An active verified account is required')
 		return change(tx, settings.capacityBytes)
 	})

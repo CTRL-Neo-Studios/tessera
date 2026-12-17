@@ -59,7 +59,7 @@ export async function instance(t, names, env) {
 	socket.close()
 	await once(socket, 'close')
 	const secret = randomBytes(32).toString('hex')
-	async function start() {
+	async function start(overrides = {}, expected = 200) {
 		child = spawn(process.execPath, ['.output/server/index.mjs'], {
 			cwd: new URL('../', import.meta.url), stdio: 'inherit',
 			env: {
@@ -67,13 +67,14 @@ export async function instance(t, names, env) {
 				NUXT_APP_SECRET: secret, NUXT_PUBLIC_SITE_URL: origin,
 				NUXT_ISOMETRY_ADMIN_USER_IDS: JSON.stringify([users[0].id]), NUXT_ISOMETRY_TRUSTED_IP_HEADER: 'x-test-ip',
 				...env,
+				...overrides,
 			},
 		})
 		const signal = AbortSignal.timeout(10_000)
 		while (child.exitCode === null && !child.signalCode) {
 			try {
 				const ready = await fetch(`${origin}/api/v1/auth/options`, { signal })
-				assert.equal(ready.status, 200)
+				assert.equal(ready.status, expected)
 				await ready.body.cancel()
 				return
 			} catch (error) {

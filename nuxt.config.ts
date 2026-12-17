@@ -90,7 +90,13 @@ export default defineNuxtConfig({
 		provider: 'none', // or configure ipx with a custom fetchAdapter
 	},
 
-	nitro: { experimental: { tasks: true } },
+	nitro: {
+		experimental: { tasks: true },
+		scheduledTasks: {
+			'*/10 * * * *': ['storage:cleanup'],
+			'5 * * * *': ['storage:reconcile'],
+		},
+	},
 
 	runtimeConfig: {
 		s3: {
@@ -100,6 +106,7 @@ export default defineNuxtConfig({
 			corsOrigins: '',
 		},
 		storage: {
+			scheduled: false,
 			endpoint: '',
 			region: '',
 			bucket: '',

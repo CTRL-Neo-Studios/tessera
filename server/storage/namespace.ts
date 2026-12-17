@@ -1,5 +1,6 @@
-import { and, eq, isNull, or } from 'drizzle-orm'
+import { and, eq, isNull, or, sql } from 'drizzle-orm'
 import { db, schema } from 'hub:db'
+import { auditActor } from './audit'
 import { reject } from './console'
 import { createParent, ParentConfigError } from './parent'
 
@@ -12,12 +13,12 @@ export async function provider<T>(operation: () => Promise<T>): Promise<T> {
 	}
 }
 
-export async function boundParent(config: Parameters<typeof createParent>[0], initialize = false) {
+export async function boundParent(config: Parameters<typeof createParent>[0], bindActor?: string) {
 	const instance = schema.storageInstance
 	const [settings] = await db.select().from(instance)
 	if (!settings) reject(503, 'Storage is not initialized')
 	const { instanceId, parentIdentity } = settings
-	if (!parentIdentity && !initialize) reject(409, 'Parent storage is not bound')
+	if (!parentIdentity && !bindActor) reject(409, 'Parent storage is not bound')
 
 	let parent
 	try {
@@ -41,10 +42,13 @@ export async function boundParent(config: Parameters<typeof createParent>[0], in
 	if (!await provider(() => driver.matches(marker, instanceId))) reject(409, 'Missing or conflicting parent storage marker')
 	if (parentIdentity === null) {
 		// Another operator may have bound a different location during the network calls.
-		const [bound] = await db.update(instance).set({ parentIdentity: identity }).where(and(
-			eq(instance.instanceId, instanceId), or(isNull(instance.parentIdentity), eq(instance.parentIdentity, identity)),
-		)).returning({ id: instance.id })
-		if (!bound) reject(409, 'Parent storage binding changed')
+		await db.transaction(async (tx) => {
+			await tx.execute(sql`select ${auditActor(bindActor!)}`)
+			const [bound] = await tx.update(instance).set({ parentIdentity: identity }).where(and(
+				eq(instance.instanceId, instanceId), or(isNull(instance.parentIdentity), eq(instance.parentIdentity, identity)),
+			)).returning({ id: instance.id })
+			if (!bound) reject(409, 'Parent storage binding changed')
+		})
 	}
 	return { blob, driver, path: (bucketId: string, id: string) => `${location.prefix}objects/${bucketId}/${id}` }
 }

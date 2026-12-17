@@ -3,6 +3,7 @@ import type { NuxtRequestEvent, RequestEvent } from 'nuxt/server'
 import { schema } from 'hub:db'
 import { z } from 'zod'
 import { suspended, type Transaction } from './allocations'
+import { auditActor } from './audit'
 import { reject } from './console'
 
 export const keySchema = z.string().min(1).refine(key => !key.includes('\0') && Buffer.byteLength(key) <= 1024 && Buffer.from(key).toString() === key)
@@ -39,7 +40,7 @@ export async function authorize(tx: Transaction, bucketId: string, actorId: stri
 	const buckets = tx.select().from(bucket).where(eq(bucket.id, bucketId))
 	const [current] = await (lock ? buckets.for('update') : buckets)
 	if (!current) reject(404, 'Bucket not found')
-	const actors = tx.select({ suspended, verified: user.emailVerified, role: member.role }).from(user)
+	const actors = tx.select({ id: lock ? auditActor(user.id) : user.id, suspended, verified: user.emailVerified, role: member.role }).from(user)
 		.leftJoin(member, and(eq(member.bucketId, bucketId), eq(member.userId, user.id))).where(eq(user.id, actorId))
 	const [actor] = await (lock ? actors.for('share', { of: user }) : actors)
 	if (!actor?.verified || actor.suspended) reject(403, 'An active verified account is required')

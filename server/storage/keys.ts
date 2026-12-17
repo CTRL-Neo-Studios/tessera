@@ -1,10 +1,11 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { createCipheriv, randomBytes } from 'node:crypto'
 import { and, eq, gt, isNotNull, isNull, not, or, sql, type SQL } from 'drizzle-orm'
 import { db, schema } from 'hub:db'
 import { useRuntimeConfig } from 'nuxt/server'
 import { z } from 'zod'
 import { suspended, type Transaction } from './allocations'
 import { reject } from './console'
+import { context, decryptKey, parseKeyRing } from './envelope'
 
 const { accessKey: key, bucket, bucketMember: member, user } = schema
 type Bucket = typeof bucket.$inferSelect
@@ -23,20 +24,8 @@ function encryptionKeys() {
 		if (!url || url.origin !== origin.replace(/\/$/, '') || url.host === URL.parse(siteUrl)?.host
 			|| (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))) return
 	}
-	const versions = new Map<string, Buffer>()
-	for (const entry of encryptionKeys.split(',')) {
-		const match = /^([\w.-]{1,64}):([\da-f]{64})$/i.exec(entry.trim())
-		if (!match || versions.has(match[1]!)) return
-		versions.set(match[1]!, Buffer.from(match[2]!, 'hex'))
-	}
-	ring = versions
+	ring = parseKeyRing(encryptionKeys)
 	return ring
-}
-
-// Authenticate the immutable grant too, so swapping ciphertext or widening scope breaks verification.
-function context(version: string, grant: Credential) {
-	const { id, bucketId, actorId, operations, prefix, expiresAt } = grant
-	return Buffer.from(JSON.stringify([version, id, bucketId, actorId, operations, prefix, expiresAt]))
 }
 
 export async function issueKey(tx: Transaction, bucketId: string, actorId: string, values: Issuance) {
@@ -75,22 +64,9 @@ export async function lookupKey(id: string) {
 		.leftJoin(member, and(eq(member.bucketId, key.bucketId), eq(member.userId, key.actorId)))
 		.where(and(valid(id), eq(user.emailVerified, true), not(suspended), or(eq(bucket.ownerId, key.actorId), isNotNull(member.userId))))
 	if (!row) return
-	const { encryptedSecret, actorId, bucketId, operations, prefix } = row.key
-	const [version, payload] = encryptedSecret.split(':')
-	const encryptionKey = version && versions.get(version)
-	if (!version || !encryptionKey || !payload) return
-	const envelope = Buffer.from(payload, 'base64')
-	if (envelope.length !== 12 + 40 + 16) return
-	const decipher = createDecipheriv('aes-256-gcm', encryptionKey, envelope.subarray(0, 12))
-	decipher.setAAD(context(version, row.key))
-	decipher.setAuthTag(envelope.subarray(-16))
-	try {
-		const secretAccessKey = decipher.update(envelope.subarray(12, -16), undefined, 'utf8') + decipher.final('utf8')
-		return { accessKeyId: id, actorId, bucketId, bucketName: row.bucketName, operations, prefix, secretAccessKey, expiresAt: row.key.expiresAt }
-	} catch {
-		// A missing or incorrect decryption key must be indistinguishable from an unknown credential.
-		return undefined
-	}
+	const { actorId, bucketId, operations, prefix, expiresAt } = row.key
+	const secretAccessKey = decryptKey(versions, row.key)
+	if (secretAccessKey) return { accessKeyId: id, actorId, bucketId, bucketName: row.bucketName, operations, prefix, secretAccessKey, expiresAt }
 }
 
 export async function checkKey(tx: Transaction, id: string, bucketId: string, actorId: string, lock: boolean) {

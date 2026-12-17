@@ -93,7 +93,7 @@ type Part = z.infer<typeof manifest>['parts'][number] & { checksums?: Record<str
 
 export async function completeUpload(parent: Parent, scope: Scope, id: string, parts: Part[],
 	verify?: (saved: (typeof part.$inferSelect)[]) => Promise<void>) {
-	const { row, checksum } = await db.transaction(async (tx) => {
+	const { row, checksum, partSizes } = await db.transaction(async (tx) => {
 		await authorizeScope(tx, scope, 'write', true)
 		const row = await openUpload(tx, scope, id)
 		const saved = await tx.select().from(part).where(eq(part.uploadId, id)).orderBy(part.partNumber)
@@ -109,14 +109,14 @@ export async function completeUpload(parent: Parent, scope: Scope, id: string, p
 		}
 		if (verify) await verify(saved)
 		await tx.update(upload).set({ busy: true, expiresAt: lease }).where(eq(upload.id, id))
-		return { row, checksum: `${hash.digest('hex')}-${saved.length}` }
+		return { row, checksum: `${hash.digest('hex')}-${saved.length}`, partSizes: saved.map(p => p.size) }
 	})
 	return attempt(row, async () => {
 		const result = await provider(async () => {
 			const remote = await parent.blob.resumeMultipartUpload(parent.path(scope.bucketId, id), row.upstreamId!)
 			return remote.complete(parts)
 		})
-		return publish(parent, row, result.httpEtag, checksum)
+		return publish(parent, row, result.httpEtag, checksum, partSizes)
 	})
 }
 
