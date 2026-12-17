@@ -62,6 +62,8 @@ export async function editBucket(tx: Transaction, id: string, actor: string, val
 export async function deleteBucket(tx: Transaction, id: string, actor: string) {
 	const current = await managedBucket(tx, id, actor, 'owner')
 	if (current.objectCount || current.usedBytes || current.reservedBytes) reject(409, 'Empty the bucket and finish outstanding uploads first')
+	const [active] = await tx.select({ id: schema.upload.id }).from(schema.upload).where(eq(schema.upload.bucketId, id)).limit(1)
+	if (active) reject(409, 'Finish or abort outstanding uploads first')
 	await tx.delete(bucket).where(eq(bucket.id, id))
 }
 

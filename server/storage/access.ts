@@ -1,0 +1,44 @@
+import { and, eq } from 'drizzle-orm'
+import type { H3Event } from 'h3'
+import { schema } from 'hub:db'
+import { z } from 'zod'
+import { suspended, type Transaction } from './allocations'
+import { reject } from './console'
+
+export const keySchema = z.string().min(1).refine(key => !key.includes('\0') && Buffer.byteLength(key) <= 1024 && Buffer.from(key).toString() === key)
+export const attributes = z.strictObject({
+	key: keySchema,
+	contentType: z.string().regex(/^[\x20-\x7e]{1,255}$/).default('application/octet-stream'),
+	metadata: z.record(z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/), z.string().regex(/^[\x20-\x7e]*$/))
+		.refine(value => Buffer.byteLength(JSON.stringify(value)) <= 2048).default({}),
+})
+
+export function query(event: H3Event): Record<string, string> {
+	// Nitro normalizes encoded plus signs; decode the original request target exactly once.
+	const target = event.req.runtime?.node?.req.url ?? event.req.url
+	const params = new URLSearchParams(target.slice(target.indexOf('?') + 1))
+	const result: Record<string, string> = Object.create(null)
+	if (!target.includes('?')) return result
+	for (const [key, value] of params) {
+		if (key in result) reject(400, 'Duplicate query parameter')
+		result[key] = value
+	}
+	return result
+}
+
+const { bucket, user, bucketMember: member } = schema
+
+export async function authorize(tx: Transaction, bucketId: string, actorId: string, access: 'read' | 'write' | 'delete', lock = false) {
+	// Membership edits also lock the bucket. Read the grants after acquiring it, not in the waiting query's snapshot.
+	const buckets = tx.select().from(bucket).where(eq(bucket.id, bucketId))
+	const [current] = await (lock ? buckets.for('update') : buckets)
+	if (!current) reject(404, 'Bucket not found')
+	const actors = tx.select({ suspended, verified: user.emailVerified, role: member.role }).from(user)
+		.leftJoin(member, and(eq(member.bucketId, bucketId), eq(member.userId, user.id))).where(eq(user.id, actorId))
+	const [actor] = await (lock ? actors.for('share', { of: user }) : actors)
+	if (!actor?.verified || actor.suspended) reject(403, 'An active verified account is required')
+	if (current.ownerId === actorId) return current
+	if (!actor.role) reject(404, 'Bucket not found')
+	if (access === 'read' || actor.role === 'manager' || (access === 'write' && actor.role === 'contributor')) return current
+	reject(403, 'Insufficient bucket access')
+}

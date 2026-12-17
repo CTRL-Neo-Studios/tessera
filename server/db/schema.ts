@@ -1,4 +1,4 @@
-import { bigint, check, index, integer, pgTable, primaryKey, text, uuid } from 'drizzle-orm/pg-core'
+import { bigint, boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 import { user } from '#auth/schema'
 
@@ -6,6 +6,8 @@ const bytes = () => bigint({ mode: 'number' }).notNull()
 
 export const storageInstance = pgTable('storage_instance', {
 	id: integer().primaryKey().default(1),
+	instanceId: uuid().defaultRandom().notNull(),
+	parentIdentity: text(),
 	capacityBytes: bytes().default(0),
 }, t => [
 	check('singleton', sql`${t.id} = 1`),
@@ -43,3 +45,66 @@ export const bucketMember = pgTable('bucket_member', {
 	index('bucket_member_user_idx').on(t.userId),
 	check('valid_role', sql`${t.role} in ('viewer', 'contributor', 'manager')`),
 ])
+
+const attributes = {
+	contentType: text().notNull(),
+	metadata: jsonb().$type<Record<string, string>>().notNull(),
+}
+const instant = () => timestamp({ withTimezone: true })
+
+// Revisions and cleanup survive logical bucket deletion for the recovery window.
+export const objectRevision = pgTable('object_revision', {
+	id: uuid().primaryKey(),
+	bucketId: uuid().notNull(),
+	key: text().notNull(),
+	size: bytes(),
+	etag: text().notNull(),
+	checksum: text().notNull(),
+	...attributes,
+	createdAt: instant().defaultNow().notNull(),
+	retiredAt: instant(),
+})
+
+export const object = pgTable('object', {
+	bucketId: uuid().notNull().references(() => bucket.id),
+	key: text().notNull(),
+	revisionId: uuid().notNull().unique().references(() => objectRevision.id),
+}, t => [primaryKey({ columns: [t.bucketId, t.key] })])
+
+export const upload = pgTable('upload', {
+	id: uuid().primaryKey().defaultRandom(),
+	bucketId: uuid().notNull().references(() => bucket.id),
+	key: text().notNull(),
+	actorId: text().notNull().references(() => user.id),
+	baseRevisionId: uuid(),
+	baseSize: bytes(),
+	size: bytes(),
+	reservedBytes: bytes(),
+	...attributes,
+	upstreamId: text(),
+	initiating: boolean().notNull().default(false),
+	busy: boolean().notNull().default(true),
+	expiresAt: instant().notNull(),
+}, t => [
+	unique('one_writer_per_key').on(t.bucketId, t.key),
+	index('upload_expiry_idx').on(t.expiresAt),
+	check('valid_reservation', sql`${t.size} >= 0 and ${t.reservedBytes} = greatest(0, ${t.size} - ${t.baseSize})`),
+])
+
+export const uploadPart = pgTable('upload_part', {
+	uploadId: uuid().notNull().references(() => upload.id, { onDelete: 'cascade' }),
+	partNumber: integer().notNull(),
+	size: bytes(),
+	etag: text(),
+	checksum: text(),
+	pendingUntil: instant(),
+}, t => [primaryKey({ columns: [t.uploadId, t.partNumber] })])
+
+export const storageCleanup = pgTable('storage_cleanup', {
+	id: uuid().primaryKey(),
+	bucketId: uuid().notNull(),
+	upstreamId: text(),
+	initiating: boolean().notNull(),
+	runAfter: instant().notNull(),
+	attempts: integer().notNull().default(0),
+}, t => [index('storage_cleanup_due_idx').on(t.runAfter)])

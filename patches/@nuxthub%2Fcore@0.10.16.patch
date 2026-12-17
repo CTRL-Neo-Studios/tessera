@@ -1,8 +1,8 @@
 diff --git a/dist/blob/lib/drivers/s3.d.ts b/dist/blob/lib/drivers/s3.d.ts
-index 5e10ec016af80717d95a1161bf47a7104e160668..f10e21b4c030c7ec5a7168573b26bdae1797b96f 100644
+index 5e10ec016af80717d95a1161bf47a7104e160668..86a5113a46f580f997079a07ffa00fa36d2936ed 100644
 --- a/dist/blob/lib/drivers/s3.d.ts
 +++ b/dist/blob/lib/drivers/s3.d.ts
-@@ -5,5 +5,9 @@ export interface S3DriverOptions {
+@@ -5,5 +5,12 @@ export interface S3DriverOptions {
      bucket: string;
      region?: string;
      endpoint?: string;
@@ -11,13 +11,68 @@ index 5e10ec016af80717d95a1161bf47a7104e160668..f10e21b4c030c7ec5a7168573b26bdae
 -export declare function createDriver(options: S3DriverOptions): BlobDriver<S3DriverOptions>;
 +export declare function createDriver(options: S3DriverOptions): BlobDriver<S3DriverOptions> & {
 +    getStream(pathname: string, range?: { start?: number; end?: number; signal?: AbortSignal }): Promise<Response>;
-+    copy(source: string, destination: string): Promise<void>;
++    copy(source: string, destination: string): Promise<string>;
++    putIfAbsent(pathname: string, value: string): Promise<void>;
++    matches(pathname: string, value: string): Promise<boolean>;
++    listUploadIds(pathname: string): Promise<string[]>;
 +};
 diff --git a/dist/blob/lib/drivers/s3.mjs b/dist/blob/lib/drivers/s3.mjs
-index 98c4508537dec9b5a844927ec894dc6101a982c7..a52aee844c6f7c842a0c7043584a49b5a4ba2547 100644
+index 98c4508537dec9b5a844927ec894dc6101a982c7..ea4d832ad1f5c01f5d1800cc8b2da1b0b1ad0977 100644
 --- a/dist/blob/lib/drivers/s3.mjs
 +++ b/dist/blob/lib/drivers/s3.mjs
-@@ -62,12 +62,22 @@ function mapS3ObjectToBlob(object) {
+@@ -24,6 +24,51 @@ const xmlTagContentRequired = (xml, tag) => {
+   if (!content) throw new Error(`Missing <${tag}> in XML.`);
+   return content;
+ };
++// S3 can send an Error document after a 200, notably on copy and completion.
++async function readResult(res, root) {
++  if (res.status !== 200 || !res.body) {
++    await res.body?.cancel();
++    throw new Error(`S3 ${root} failed: ${res.status}`);
++  }
++  const decoder = new TextDecoder("utf-8", { fatal: true });
++  let xml = "";
++  let remaining = 8 * 1024 * 1024;
++  for await (const chunk of res.body) {
++    remaining -= chunk.byteLength;
++    if (remaining < 0) throw new Error("S3 XML response too large");
++    xml += decoder.decode(chunk, { stream: true });
++  }
++  xml = (xml + decoder.decode()).trim().replace(/^<\?xml\s[^<>]*\?>\s*/, "");
++  const match = xml.match(new RegExp(`^<${root}(?:\\s[^<>]*)?>([\\s\\S]*)</${root}>$`));
++  if (!match || /<Error\b/.test(xml)) throw new Error(`Invalid S3 ${root}`);
++  // Missing or malformed records must never be mistaken for an empty listing.
++  const stack = [];
++  let offset = 0;
++  for (const tag of match[1].matchAll(/<(\/?)([\w-]+)\s*(\/?)>/g)) {
++    const text = match[1].slice(offset, tag.index);
++    if (text.includes("<") || !stack.length && text.trim()) throw new Error(`Invalid S3 ${root}`);
++    if (tag[1]) {
++      if (tag[3] || stack.pop() !== tag[2]) throw new Error(`Invalid S3 ${root}`);
++    } else if (!tag[3]) {
++      stack.push(tag[2]);
++    }
++    offset = tag.index + tag[0].length;
++  }
++  if (stack.length || match[1].slice(offset).trim()) throw new Error(`Invalid S3 ${root}`);
++  return match[1];
++}
++// Upload IDs are opaque XML text, not URL-encoded object names.
++function requiredField(xml, tag) {
++  const match = xml.match(new RegExp(`<${tag}>([^<]+)</${tag}>`));
++  if (!match || !match[1].trim() || xml.indexOf(`<${tag}>`, match.index + 1) !== -1) throw new Error(`Invalid S3 ${tag}`);
++  return match[1].replace(/&(?:([^;&\s]+);)?/g, (_, entity) => {
++    if (/^#\d+$/.test(entity)) return String.fromCodePoint(Number(entity.slice(1)));
++    if (/^#x[\da-f]+$/i.test(entity)) return String.fromCodePoint(parseInt(entity.slice(2), 16));
++    const value = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" }[entity];
++    if (typeof value !== "string") throw new Error("Invalid S3 XML entity");
++    return value;
++  });
++}
+ const xmlTag = (tag, content) => {
+   return `<${tag}>${content}</${tag}>`;
+ };
+@@ -62,12 +107,22 @@ function mapS3ObjectToBlob(object) {
  export function createDriver(options) {
    const baseEndpoint = options.endpoint ?? `https://${options.bucket}.s3.${options.region}.amazonaws.com`;
    const bucketUrl = options.endpoint && options.bucket ? `${baseEndpoint}/${options.bucket}` : baseEndpoint;
@@ -41,7 +96,28 @@ index 98c4508537dec9b5a844927ec894dc6101a982c7..a52aee844c6f7c842a0c7043584a49b5
    return {
      name: "s3",
      options,
-@@ -98,6 +108,32 @@ export function createDriver(options) {
+@@ -87,10 +142,18 @@ export function createDriver(options) {
+       }
+       const res = await aws.fetch(`${bucketUrl}?${params}`);
+       if (!res.ok) {
+-        throw new Error(`S3 list failed: ${res.status} ${res.statusText}`);
++        await res.body?.cancel();
++        throw new Error(`S3 list failed: ${res.status}`);
+       }
+-      const xml = await res.text();
++      const xml = await readResult(res, "ListBucketResult");
+       const { objects, isTruncated, nextToken, prefixes } = parseListResponse(xml);
++      const count = xmlTagContent(xml, "KeyCount");
++      if (/<IsTruncated\b/.test(xml) && !["true", "false"].includes(requiredField(xml, "IsTruncated")) ||
++          count !== undefined && count !== String(objects.length + prefixes.length) ||
++          (xml.match(/<Contents\b/g)?.length ?? 0) !== objects.length ||
++          (!listOptions?.folded && /<CommonPrefixes\b/.test(xml))) {
++        throw new Error("Invalid S3 object list");
++      }
+       return {
+         blobs: objects.map(mapS3ObjectToBlob),
+         hasMore: isTruncated,
+@@ -98,6 +161,68 @@ export function createDriver(options) {
          folders: listOptions?.folded ? prefixes : void 0
        };
      },
@@ -65,12 +141,113 @@ index 98c4508537dec9b5a844927ec894dc6101a982c7..a52aee844c6f7c842a0c7043584a49b5
 +        method: "PUT",
 +        headers: { "x-amz-copy-source": getObjectUrl(`/${options.bucket}`, source) }
 +      });
-+      // CopyObject can return an error inside an HTTP 200 response.
-+      const xml = await res.text();
-+      if (!res.ok || !xmlTagContent(xml, "ETag") || xml.includes("<Error")) {
-+        throw new Error(`S3 copy failed: ${res.status}`);
++      return requiredField(await readResult(res, "CopyObjectResult"), "ETag");
++    },
++    async putIfAbsent(pathname, value) {
++      const res = await aws.fetch(getObjectUrl(bucketUrl, pathname), {
++        method: "PUT",
++        headers: { "If-None-Match": "*", "Content-Type": "text/plain" },
++        body: value
++      });
++      await res.body?.cancel();
++      // Callers read back and verify the winner, including after a race.
++      if (!res.ok && res.status !== 409 && res.status !== 412) throw new Error(`S3 put failed: ${res.status}`);
++    },
++    async matches(pathname, value) {
++      const res = await aws.fetch(getObjectUrl(bucketUrl, pathname));
++      if (res.status !== 200 || !res.body) {
++        await res.body?.cancel();
++        if (res.status === 404) return false;
++        throw new Error(`S3 get failed: ${res.status}`);
 +      }
++      const expected = new TextEncoder().encode(value);
++      let offset = 0;
++      for await (const chunk of res.body) {
++        if (chunk.length > expected.length - offset) return false;
++        for (const byte of chunk) if (byte !== expected[offset++]) return false;
++      }
++      return offset === expected.length;
++    },
++    async listUploadIds(pathname) {
++      const params = new URLSearchParams({ uploads: "", prefix: assertValidPathname(pathname) });
++      const xml = await readResult(await aws.fetch(`${bucketUrl}?${params}`), "ListMultipartUploadsResult");
++      if (requiredField(xml, "IsTruncated") !== "false") throw new Error("Incomplete S3 upload list");
++      const ids = [];
++      const rest = xml.replace(/<Upload>([\s\S]*?)<\/Upload>/g, (_, upload) => {
++        if (/<Upload\b/.test(upload)) throw new Error("Invalid nested S3 upload");
++        const key = requiredField(upload, "Key");
++        const id = requiredField(upload, "UploadId");
++        if (key === pathname) ids.push(id);
++        return "";
++      });
++      if (/<\/?(?:Upload|Key|UploadId|CommonPrefixes)\b/.test(rest)) throw new Error("Invalid S3 upload list");
++      return ids;
 +    },
      async get(pathname) {
        const res = await aws.fetch(getObjectUrl(bucketUrl, pathname));
        if (res.status === 404) {
+@@ -152,8 +277,8 @@ export function createDriver(options) {
+         body: processedBody
+       });
+       if (!res.ok) {
+-        const text = await res.text();
+-        throw new Error(`S3 put failed: ${res.status} ${res.statusText} ${text}`);
++        await res.body?.cancel();
++        throw new Error(`S3 put failed: ${res.status}`);
+       }
+       const etag = res.headers.get("ETag") || "";
+       return {
+@@ -234,12 +359,8 @@ export function createDriver(options) {
+         method: "POST",
+         headers
+       });
+-      if (!res.ok) {
+-        const text = await res.text();
+-        throw new Error(`S3 initiate multipart upload failed: ${res.status} ${res.statusText} ${text}`);
+-      }
+-      const xml = await res.text();
+-      const uploadId = xmlTagContentRequired(xml, "UploadId");
++      const xml = await readResult(res, "InitiateMultipartUploadResult");
++      const uploadId = requiredField(xml, "UploadId");
+       return createMultipartUploadObject(aws, bucketUrl, pathname, uploadId, mpuOptions);
+     },
+     async resumeMultipartUpload(pathname, uploadId) {
+@@ -274,8 +395,8 @@ function createMultipartUploadObject(aws, bucketUrl, pathname, uploadId, mpuOpti
+         }
+       );
+       if (!res.ok) {
+-        const text = await res.text();
+-        throw new Error(`S3 upload part ${partNumber} failed: ${res.status} ${res.statusText} ${text}`);
++        await res.body?.cancel();
++        throw new Error(`S3 upload part ${partNumber} failed: ${res.status}`);
+       }
+       const etag = res.headers.get("ETag");
+       if (!etag) {
+@@ -288,10 +409,8 @@ function createMultipartUploadObject(aws, bucketUrl, pathname, uploadId, mpuOpti
+         `${objectUrl}?uploadId=${encodeURIComponent(uploadId)}`,
+         { method: "DELETE" }
+       );
+-      if (!res.ok) {
+-        const text = await res.text();
+-        throw new Error(`S3 abort multipart upload failed: ${res.status} ${res.statusText} ${text}`);
+-      }
++      await res.body?.cancel();
++      if (!res.ok && res.status !== 404) throw new Error(`S3 abort multipart upload failed: ${res.status}`);
+     },
+     async complete(uploadedParts) {
+       if (!Array.isArray(uploadedParts) || uploadedParts.length === 0) {
+@@ -311,12 +430,8 @@ function createMultipartUploadObject(aws, bucketUrl, pathname, uploadId, mpuOpti
+           )
+         }
+       );
+-      if (!res.ok) {
+-        const text = await res.text();
+-        throw new Error(`S3 complete multipart upload failed: ${res.status} ${res.statusText} ${text}`);
+-      }
+-      const xml = await res.text();
+-      const etag = xmlTagContent(xml, "ETag");
++      const xml = await readResult(res, "CompleteMultipartUploadResult");
++      const etag = requiredField(xml, "ETag");
+       return {
+         pathname,
+         contentType: mpuOptions?.contentType || getContentType(pathname),

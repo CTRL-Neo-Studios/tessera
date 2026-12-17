@@ -6,13 +6,13 @@ export function reject(statusCode: number, statusMessage: string): never {
 	throw createError({ statusCode, statusMessage })
 }
 
-export async function consoleSession(event: H3Event) {
+export async function consoleSession(event: H3Event, contentType = 'application/json') {
 	setResponseHeader(event, 'Cache-Control', 'private, no-store')
 	const { user } = await requireUserSession(event)
 	const { isometry, public: { siteUrl } } = useRuntimeConfig(event)
 	if (event.method !== 'GET') {
 		if (!siteUrl || getHeader(event, 'origin') !== new URL(siteUrl).origin) reject(403, 'Invalid origin')
-		if (getHeader(event, 'content-type')?.split(';')[0]?.trim() !== 'application/json') reject(415, 'Expected JSON')
+		if (getHeader(event, 'content-type')?.split(';')[0]?.trim() !== contentType) reject(415, `Expected ${contentType}`)
 	}
 	const operator = Array.isArray(isometry.adminUserIds) && isometry.adminUserIds.includes(user.id)
 	return { user, operator }

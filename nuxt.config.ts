@@ -1,4 +1,6 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
+const stream = { security: { requestSizeLimiter: false, xssValidator: false } } as const
+
 export default defineNuxtConfig({
 	modules: [
 		'@nuxt/ui',
@@ -59,6 +61,8 @@ export default defineNuxtConfig({
 	},
 
 	routeRules: {
+		'/api/v1/buckets/:id/object': stream,
+		'/api/v1/buckets/:id/uploads/:uploadId/parts': stream,
 		'/': { headers: { 'cache-control': 'private, no-store' } },
 		'/buckets': { headers: { 'cache-control': 'private, no-store' } },
 		'/allocations': { headers: { 'cache-control': 'private, no-store' } },
@@ -81,6 +85,8 @@ export default defineNuxtConfig({
 		domains: [],
 		provider: 'none', // or configure ipx with a custom fetchAdapter
 	},
+
+	nitro: { experimental: { tasks: true } },
 
 	runtimeConfig: {
 		storage: {
