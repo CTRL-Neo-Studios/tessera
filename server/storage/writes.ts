@@ -78,17 +78,18 @@ async function initiate(parent: Parent, row: Upload, resumable: boolean) {
 	return remote
 }
 
-export async function startUpload(parent: Parent, scope: Scope, fields: Attributes) {
-	const row = await begin(scope, fields, 0, true)
+export async function startUpload(parent: Parent, scope: Scope, fields: Attributes, ifNoneMatch?: string, signal?: AbortSignal) {
+	const row = await begin(scope, fields, 0, true, ifNoneMatch)
 	return attempt(row, async () => {
 		await initiate(parent, row, true)
+		if (signal?.aborted) reject(400, 'Upload interrupted')
 		return { id: row.id }
 	})
 }
 
-export async function putObject(parent: Parent, scope: Scope, fields: Attributes, payload: Payload) {
+export async function putObject(parent: Parent, scope: Scope, fields: Attributes, payload: Payload, ifNoneMatch?: string) {
 	if (payload.size > block * 10_000) reject(413, 'Use a multipart upload for this object')
-	const row = await begin(scope, fields, payload.size, payload.size > block)
+	const row = await begin(scope, fields, payload.size, payload.size > block, ifNoneMatch)
 	return attempt(row, async () => {
 		const sha = createHash('sha256')
 		const remote = row.initiating ? await initiate(parent, row, false) : null

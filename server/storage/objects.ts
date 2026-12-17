@@ -43,11 +43,13 @@ export async function reserve(tx: Transaction, target: typeof bucket.$inferSelec
 	if (delta) await tx.update(bucket).set({ reservedBytes: target.reservedBytes + delta }).where(eq(bucket.id, target.id))
 }
 
-export function begin(scope: Scope, fields: Attributes, size: number, initiating: boolean) {
+export function begin(scope: Scope, fields: Attributes, size: number, initiating: boolean, ifNoneMatch?: string) {
+	if (ifNoneMatch !== undefined && ifNoneMatch !== '*') reject(400, 'Only If-None-Match: * is supported')
 	return db.transaction(async (tx) => {
 		const target = await authorizeScope(tx, scope, 'write', true)
 		await requireIdle(tx, target.id, fields.key)
 		const old = await current(tx, target.id, fields.key)
+		if (ifNoneMatch && old) reject(412, 'An object already exists at this key')
 		const baseSize = old?.size ?? 0
 		const reservedBytes = Math.max(0, size - baseSize)
 		await reserve(tx, target, reservedBytes)
@@ -126,10 +128,13 @@ export async function copyObject(parent: Parent, scope: Scope, sourceBucketId: s
 	})
 }
 
-export function deleteObjects(scope: Scope, keys: string[]) {
+export function deleteObjects(scope: Scope, keys: string[], ifMatch?: string) {
 	const { bucketId } = scope
 	return db.transaction(async (tx) => {
 		const target = await authorizeScope(tx, scope, 'delete', true)
+		if (ifMatch !== undefined && (keys.length !== 1 || (await current(tx, bucketId, keys[0]!))?.etag !== ifMatch)) {
+			reject(412, 'File changed or removed. Refresh before deleting.')
+		}
 		const pending = await tx.select({ key: upload.key }).from(upload).where(and(eq(upload.bucketId, bucketId), inArray(upload.key, keys)))
 		const busy = new Set(pending.map(row => row.key))
 		const idleKeys = busy.size ? keys.filter(key => !busy.has(key)) : keys
@@ -144,6 +149,6 @@ export function deleteObjects(scope: Scope, keys: string[]) {
 	})
 }
 
-export async function deleteObject(scope: Scope, key: string) {
-	if ((await deleteObjects(scope, [key])).size) reject(409, 'Another write is in progress for this key')
+export async function deleteObject(scope: Scope, key: string, ifMatch?: string) {
+	if ((await deleteObjects(scope, [key], ifMatch)).size) reject(409, 'Another write is in progress for this key')
 }

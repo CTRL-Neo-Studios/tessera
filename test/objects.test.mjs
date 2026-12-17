@@ -346,6 +346,46 @@ test('object storage', integration, async (t) => {
 		assert.equal(parent.uploads.size, 0)
 	})
 
+	await t.test('create-only writes reserve the key atomically and never replace an existing object', async () => {
+		const id = await bucket('create-only')
+		const key = 'folder/one'
+		const uploads = `${path(id)}/uploads`
+		const headers = { 'if-none-match': '*' }
+		const { id: pending } = await api(owner, 'POST', uploads, { key }, 200, headers)
+		await put(id, key, '', 409, headers)
+		const upload = `${uploads}/${pending}`
+		const { partNumber, etag } = await api(owner, 'PUT', `${upload}/parts?partNumber=1`, Buffer.from('first'))
+		await api(owner, 'POST', `${upload}/complete`, { parts: [{ partNumber, etag }] })
+		await put(id, key, '', 412, headers)
+		await api(owner, 'POST', uploads, { key }, 412, headers)
+		await put(id, key, 'unexpected', 400, { 'if-none-match': '"unsupported"' })
+		assert.equal((await read(id, key)).toString(), 'first')
+		await put(id, 'empty', '', 200, headers)
+		await api(owner, 'POST', uploads, { key: 'empty' }, 412, headers)
+		await usage(id, 5, 0, 2)
+		await put(id, key, 'replaced')
+		assert.equal((await read(id, key)).toString(), 'replaced')
+	})
+
+	await t.test('disconnect during multipart initiation releases the key without waiting for idle expiry', async () => {
+		const id = await bucket('cancel-start')
+		const key = 'cancelled'
+		const controller = new AbortController()
+		await parent.pause('POST', () => assert.rejects(fetch(`${origin}${path(id)}/uploads`, {
+			method: 'POST', signal: controller.signal, body: JSON.stringify({ key }),
+			headers: { ...owner.headers, origin, 'content-type': 'application/json' },
+		}), { name: 'AbortError' }), async () => {
+			controller.abort()
+			await put(id, key, 'racing', 409)
+		})
+		const signal = AbortSignal.timeout(5000)
+		while ((await sql`select 1 from upload where "bucketId" = ${id}`).length) await delay(20, undefined, { signal })
+		await cleanup()
+		assert.equal(parent.uploads.size, 0)
+		await put(id, key, 'retry')
+		assert.equal((await read(id, key)).toString(), 'retry')
+	})
+
 	await t.test('empty objects and active uploads block bucket deletion; abort releases reserved bytes', async () => {
 		const id = await bucket('abort-test', 10)
 		const key = 'empty'

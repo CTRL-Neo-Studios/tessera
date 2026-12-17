@@ -1,6 +1,6 @@
 # CTRL Tessera
 
-Tessera uses Isometry for verified email/password accounts, database sessions and instance operators. Passkeys extend the same Better Auth account. Operators connect a private S3 parent and distribute storage. Members provision and share virtual buckets and transfer objects via the session API or scoped S3 credentials. The file browser is not available yet.
+Tessera uses Isometry for verified email/password accounts, database sessions and instance operators. Passkeys extend the same Better Auth account. Operators connect a private S3 parent and distribute storage. Members provision and share virtual buckets and transfer objects via the file browser, session API or scoped S3 credentials.
 
 ## Run locally
 
@@ -54,6 +54,14 @@ For transfer verification use a disposable test parent, not a production bucket.
 
 Provisioning changes PostgreSQL metadata only. It does not create provider buckets, import files or claim a parent prefix.
 
+## Browse files
+
+Open **Buckets → Files**. Folders are slash-delimited prefixes, not separate resources. Search matches the start of the key relative to the current folder, including deeper folders. It is case-sensitive. Use **Next page** for more entries, or your browser’s Back button to return. Select a file for details, download or deletion. The console previews up to 32 KB of UTF-8 plain text and a still frame of small JPEG, PNG, GIF and WebP images. Other types download as attachments.
+
+- **Upload** uses your session, not an S3 credential. Edit the key to include a new folder, e.g. `design/cover.png`. An existing key requires explicit replacement. Keep the page open until publication finishes. If disconnected, refresh to check the result before retrying. An abandoned write can hold the name and space until cleanup.
+- **Sharing** grants a member access to the entire bucket. Use **Access keys** to manage client credentials.
+- **Share link** creates a download link using one of your active read keys. Anyone holding it can download the selected content for up to 15 minutes, or until the key expires or is revoked. It will not serve different bytes if the file is replaced. Keep the URL private. Browser URLs cannot preserve `.` or `..` path segments; use a signed-in download for those keys.
+
 ## Connect S3 clients
 
 1. Generate a **separate** encryption key with `openssl rand -hex 32`. Set `NUXT_S3_ENCRYPTION_KEYS=v1:<the 64 hex digits>` at server startup. Protect and back up this setting separately from PostgreSQL. To rotate, prepend a new version and retain the previous entries, e.g. `v2:<new>,v1:<old>`. Removing an entry disables verification of all credentials encrypted with it. Rotate those credentials first.
@@ -90,6 +98,8 @@ Routes below are relative to `/api/v1/buckets/:id`. Use the same session and ori
 - `PUT /object?key=…` sends raw `application/octet-stream` with `Content-Length`, or `X-Tessera-Size` on chunked transfers. Optional `X-Tessera-Content-Type` sets the stored type. Requests have a ten-minute body deadline. A single PUT uses up to 10,000 parts of 8 MiB; use explicit multipart for resumable transfers.
 - `POST /copy` takes `{ sourceBucketId, sourceKey, key }` and uses the provider’s single-copy operation. Provider size limits apply. `DELETE /object` takes `{ key }` with a JSON content length.
 - `POST /uploads` takes `{ key, contentType?, metadata? }` and returns a local `id`. Under `/uploads/:uploadId`, `PUT /parts?partNumber=1` accepts the same binary format, up to 16 MiB per part. Number parts 1–10,000. Resending a number replaces that part. `GET /parts` lists acknowledged parts. `POST /complete` takes `{ parts: [{ partNumber, etag }] }` in ascending order, all parts included, minimum 5 MiB except the last. `DELETE /uploads/:uploadId` takes `{}` to abort.
+- Use `If-None-Match: *` on `PUT /object` or `POST /uploads` for create-only writes. Use `If-Match` with the listed ETag on `DELETE /object` for conditional deletion. Failed conditions return 412.
+- `POST /share` takes `{ key, checksum, accessKeyId }` using the listed checksum and your own read key. Returns `{ url, expiresAt }`. Treat the signed URL as a secret.
 - A pending write holds its key. Competing writes or deletes return 409. Interrupted single writes expire after 15 minutes, idle multipart uploads after 24 hours. Resume with the same account. Checksums are hex SHA-256 for single writes, or SHA-256 of concatenated binary part digests followed by `-<part count>` for explicit multipart.
 
 Operators can also `POST {}` to `/api/v1/storage/bind` or `/api/v1/storage/cleanup`. For integration tests use a disposable, migrated, unbound PostgreSQL database with no accounts. After building, run `TESSERA_TEST_DATABASE_URL="$DATABASE_URL" node --test --test-concurrency=1 test/*.test.mjs`.

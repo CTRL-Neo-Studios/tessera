@@ -65,8 +65,10 @@ export async function headObject(scope: Scope, key: string) {
 	return row
 }
 
-export async function readObject(config: Parameters<typeof boundParent>[0], scope: Scope, key: string, rangeHeader: string | null, signal: AbortSignal) {
+export async function readObject(config: Parameters<typeof boundParent>[0], scope: Scope, key: string, rangeHeader: string | null, signal: AbortSignal, checksum?: string | null) {
 	const row = await headObject(scope, key)
+	// A console share must never start serving replacement bytes under the same name.
+	if (checksum != null && checksum !== row.checksum) reject(404, 'Object not found')
 	const range = byteRange(rangeHeader, row.size)
 	if (range === null) return { body: null, contentRange: `bytes */${row.size}` }
 

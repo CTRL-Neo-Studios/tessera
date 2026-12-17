@@ -86,7 +86,7 @@ export async function lookupKey(id: string) {
 	decipher.setAuthTag(envelope.subarray(-16))
 	try {
 		const secretAccessKey = decipher.update(envelope.subarray(12, -16), undefined, 'utf8') + decipher.final('utf8')
-		return { accessKeyId: id, actorId, bucketId, bucketName: row.bucketName, operations, prefix, secretAccessKey }
+		return { accessKeyId: id, actorId, bucketId, bucketName: row.bucketName, operations, prefix, secretAccessKey, expiresAt: row.key.expiresAt }
 	} catch {
 		// A missing or incorrect decryption key must be indistinguishable from an unknown credential.
 		return undefined
@@ -116,10 +116,14 @@ function keyInfo(tx: Pick<Transaction, 'select'>, filter: SQL) {
 	}).from(key).innerJoin(bucket, eq(bucket.id, key.bucketId)).where(filter).orderBy(bucket.name, key.label, key.id)
 }
 
-export async function bucketKeys(tx: Transaction, current: Bucket, actorId: string) {
+export function s3Settings() {
 	const { s3, public: { siteUrl } } = useRuntimeConfig()
 	const endpoint = s3.origin ? URL.parse(s3.origin)?.origin ?? '' : `${siteUrl.replace(/\/+$/, '')}/api/v1/s3`
-	return { keys: await keyInfo(tx, visible(current, actorId)!), endpoint, region: s3.region, configured: !!encryptionKeys() }
+	return { endpoint, region: s3.region, configured: !!encryptionKeys() }
+}
+
+export async function bucketKeys(tx: Transaction, current: Bucket, actorId: string) {
+	return { keys: await keyInfo(tx, visible(current, actorId)!), ...s3Settings() }
 }
 
 export async function userKeys(actorId: string) {

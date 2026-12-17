@@ -10,6 +10,6 @@ export default defineEventHandler(async (event) => {
 	const size = Number(getRequestHeader(event, 'content-length'))
 	if (!Number.isSafeInteger(size) || size > 8192) reject(413, 'Expected a bounded JSON body')
 	const { key } = await input(event, z.strictObject({ key: keySchema }))
-	await deleteObject({ bucketId: bucketId(event), actorId: user.id }, key)
+	await deleteObject({ bucketId: bucketId(event), actorId: user.id }, key, getRequestHeader(event, 'if-match'))
 	return { key }
 })

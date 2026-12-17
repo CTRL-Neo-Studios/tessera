@@ -38,7 +38,9 @@ function remove(id: string) {
 			<section v-for="bucket in data.buckets" :key="bucket.id" class="border-b py-6">
 				<div class="grid gap-3 sm:grid-cols-[1fr_2fr] sm:items-center sm:gap-6">
 					<div class="min-w-0">
-						<h2 class="font-mono text-base wrap-anywhere">{{ bucket.name }}</h2>
+						<h2 class="font-mono text-base wrap-anywhere">
+							<NuxtLink :to="`/files/${bucket.id}`" class="hover:underline">{{ bucket.name }}</NuxtLink>
+						</h2>
 						<p class="caption mt-1">{{ bucket.role }}</p>
 					</div>
 					<div class="flex min-w-0 flex-wrap items-center justify-between gap-3 text-sm">
@@ -47,6 +49,7 @@ function remove(id: string) {
 							<p class="text-muted">{{ storageSize(bucket.reservedBytes) }} reserved · {{ storageSize(bucket.quotaBytes - bucket.usedBytes - bucket.reservedBytes) }} free</p>
 						</div>
 						<div class="flex flex-wrap items-center gap-2">
+							<UButton :to="`/files/${bucket.id}`" label="Files" icon="i-lucide-folder" class="action" />
 							<UButton
 								label="Access keys" icon="i-lucide-key-round" color="neutral" variant="outline"
 								:aria-expanded="expanded === `keys:${bucket.id}`" @click="expanded = expanded === `keys:${bucket.id}` ? '' : `keys:${bucket.id}`"

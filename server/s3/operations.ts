@@ -44,10 +44,10 @@ function fields(headers: Headers, key: string) {
 	return result.data
 }
 
-async function download(event: RequestEvent, scope: Scope, key: string) {
+async function download(event: RequestEvent, scope: Scope, key: string, checksum: string | null) {
 	const { req } = event
 	const head = req.method === 'HEAD'
-	const item = head ? await headObject(scope, key) : await readObject(useRuntimeConfig().storage, scope, key, req.headers.get('range'), req.signal)
+	const item = head ? await headObject(scope, key) : await readObject(useRuntimeConfig().storage, scope, key, req.headers.get('range'), req.signal, checksum)
 	if ('body' in item && !item.body) {
 		event.res.headers.set('Content-Range', item.contentRange)
 		fail(416, 'InvalidRange')
@@ -176,10 +176,11 @@ export async function dispatch(event: RequestEvent, auth: Auth, path: string) {
 		requireAccess(auth, 'write', key)
 		return multipart(event, auth, scope, key, data)
 	}
-	parameters(query)
+	if (method === 'GET') parameters(query, 'tessera-checksum')
+	else parameters(query)
 	if (method === 'GET' || method === 'HEAD') {
 		requireAccess(auth, 'read', key)
-		return download(event, scope, key)
+		return download(event, scope, key, query.get('tessera-checksum'))
 	}
 	if (method === 'DELETE') {
 		requireAccess(auth, 'delete', key)

@@ -68,6 +68,7 @@ export default defineNuxtConfig({
 		'/api/v1/buckets/:id/uploads/:uploadId/parts': stream,
 		'/': { headers: { 'cache-control': 'private, no-store' } },
 		'/buckets': { headers: { 'cache-control': 'private, no-store' } },
+		'/files/**': { headers: { 'cache-control': 'private, no-store' } },
 		'/allocations': { headers: { 'cache-control': 'private, no-store' } },
 		'/signin': { headers: { 'cache-control': 'private, no-store' } },
 	},

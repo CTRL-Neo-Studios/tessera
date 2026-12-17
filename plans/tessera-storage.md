@@ -1,6 +1,6 @@
 # CTRL Tessera — storage architecture and first release plan
 
-**Status:** Phases 0–4 complete with local S3 and PostgreSQL · Phases 5–6 planned · **Deployment:** one self-hosted Nuxt/Nitro Node application, PostgreSQL and one private S3 parent bucket
+**Status:** Phases 0–5 complete with local S3 and PostgreSQL · Phase 6 planned · **Deployment:** one self-hosted Nuxt/Nitro Node application, PostgreSQL and one private S3 parent bucket
 
 An operator connects MEGA S4 or another S3-compatible provider once. A member with an allocation creates a virtual bucket, issues a scoped key and copies working client settings. No member needs a provider account, the parent credentials or an IAM policy document.
 
@@ -164,10 +164,12 @@ npm install --prefix "$tools" @aws-sdk/client-s3@3.1192.0 @aws-sdk/s3-request-pr
 TESSERA_TEST_GATEWAY=1 TESSERA_TEST_DATABASE_URL="$DATABASE_URL" NODE_PATH="$tools/node_modules" node --test test/gateway.test.mjs
 ```
 
-### 5. Build the file browser
+### 5. Build the file browser — complete
 
-- [ ] Add prefix navigation, search within the supported listing model, upload progress, cancellation, downloads, safe previews, sharing and key management. Follow the CTRL Neo visual identity and existing Nuxt UI conventions.
-- [ ] Exercise keyboard and touch, narrow screens, both themes, interrupted uploads and permission changes during a session. Show completion only after publication succeeds.
+- [x] Add prefix navigation, search within the supported listing model, upload progress, cancellation, downloads, safe previews, sharing and key management. Follow the CTRL Neo visual identity and existing Nuxt UI conventions.
+- [x] Exercise keyboard and emulated touch, narrow screens, both themes, interrupted uploads and permission changes during a session. Show completion only after publication succeeds.
+
+See [Browse files](../README.md#browse-files) for prefix search, supported previews and the distinction between bucket membership and expiring downloads.
 
 ### 6. Prove production recovery
 

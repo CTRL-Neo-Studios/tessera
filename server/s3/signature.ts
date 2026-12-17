@@ -8,7 +8,7 @@ const clockSkew = 15 * 60_000
 const headerName = /^[!#$%&'*+.^_`|~a-z0-9-]+$/
 const authParam = /^X-Amz-(?:Algorithm|Credential|Date|Expires|SignedHeaders|Signature)$/
 
-function encode(value: string) {
+export function encode(value: string) {
 	return encodeURIComponent(value).replace(/[!'()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
 }
 
