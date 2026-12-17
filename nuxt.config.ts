@@ -6,6 +6,11 @@ export default defineNuxtConfig({
 		'@nuxt/image',
 		'@nuxtjs/i18n',
 		'@type32/nuxt-cs-utils',
+		// NuxtHub embeds a resolved URL in the server bundle. Keep CLI migrations on their configured database.
+		function runtimePostgres(_, nuxt) {
+			const db = nuxt.options.hub && nuxt.options.hub.db
+			if (!nuxt.options.dev && !nuxt.options._prepare && typeof db === 'object') db.connection = { url: '' }
+		},
 		'@nuxthub/core',
 		'@type32/isometry-nuxt-auth',
 		'@vueuse/nuxt',
@@ -30,16 +35,20 @@ export default defineNuxtConfig({
 	hub: {
 		db: {
 			dialect: 'postgresql',
+			driver: 'postgres-js',
 			applyMigrationsDuringBuild: false,
 			applyMigrationsDuringDev: false,
 		},
-		blob: true,
+		// Initialize NuxtHub Blob from private runtime settings, not generated build-time options.
+		blob: false,
 	},
 
 	css: ['~/assets/css/main.css'],
 
 	isometry: {
 		administration: true,
+		permissions: ['buckets.create', 'allocations.manage'],
+		policies: true,
 	},
 
 	auth: {
@@ -51,6 +60,8 @@ export default defineNuxtConfig({
 
 	routeRules: {
 		'/': { headers: { 'cache-control': 'private, no-store' } },
+		'/buckets': { headers: { 'cache-control': 'private, no-store' } },
+		'/allocations': { headers: { 'cache-control': 'private, no-store' } },
 		'/signin': { headers: { 'cache-control': 'private, no-store' } },
 	},
 
@@ -72,6 +83,14 @@ export default defineNuxtConfig({
 	},
 
 	runtimeConfig: {
+		storage: {
+			endpoint: '',
+			region: '',
+			bucket: '',
+			prefix: 'tessera/',
+			accessKeyId: '',
+			secretAccessKey: '',
+		},
 		public: {
 			siteName: 'CTRL Tessera',
 			siteUrl: '',

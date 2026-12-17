@@ -1,9 +1,7 @@
 import type {
 	BuildQueryResult,
 	DBQueryConfig,
-	ExtractTablesWithRelations,
-	InferInsertModel,
-	InferSelectModel
+	ExtractTablesWithRelations
 } from "drizzle-orm";
 import { schema } from "@nuxthub/db"
 
@@ -27,7 +25,3 @@ export type InferResultType<
 		with: With;
 	}
 >;
-
-
-export type DbFile = InferSelectModel<typeof schema.file>;
-export type DbFileInsert = InferInsertModel<typeof schema.file>;

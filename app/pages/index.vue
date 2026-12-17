@@ -13,9 +13,16 @@ if (error.value) throw createError(error.value)
 				<h2>{{ member.name }}</h2>
 				<p>{{ member.email }}</p>
 				<p class="mt-2 text-xs text-muted"><span class="caption">Account ID </span><code class="select-all">{{ member.id }}</code></p>
+				<nav aria-label="Storage" class="mt-5 flex flex-wrap gap-3">
+					<UButton to="/buckets" class="action" label="Buckets" trailing-icon="i-lucide-arrow-right" size="lg" />
+					<UButton v-if="member.canAllocate" to="/allocations" color="neutral" variant="outline" label="Storage allocations" size="lg" />
+				</nav>
 			</div>
 		</div>
 		<AccountSecurity />
-		<InstanceMembers v-if="member.operator" :self="member.id" />
+		<template v-if="member.operator">
+			<ParentStorage />
+			<InstanceMembers :self="member.id" />
+		</template>
 	</main>
 </template>

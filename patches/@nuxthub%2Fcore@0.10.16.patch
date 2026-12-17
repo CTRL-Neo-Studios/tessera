@@ -1,0 +1,76 @@
+diff --git a/dist/blob/lib/drivers/s3.d.ts b/dist/blob/lib/drivers/s3.d.ts
+index 5e10ec016af80717d95a1161bf47a7104e160668..f10e21b4c030c7ec5a7168573b26bdae1797b96f 100644
+--- a/dist/blob/lib/drivers/s3.d.ts
++++ b/dist/blob/lib/drivers/s3.d.ts
+@@ -5,5 +5,9 @@ export interface S3DriverOptions {
+     bucket: string;
+     region?: string;
+     endpoint?: string;
++    requestTimeoutMs?: number;
+ }
+-export declare function createDriver(options: S3DriverOptions): BlobDriver<S3DriverOptions>;
++export declare function createDriver(options: S3DriverOptions): BlobDriver<S3DriverOptions> & {
++    getStream(pathname: string, range?: { start?: number; end?: number; signal?: AbortSignal }): Promise<Response>;
++    copy(source: string, destination: string): Promise<void>;
++};
+diff --git a/dist/blob/lib/drivers/s3.mjs b/dist/blob/lib/drivers/s3.mjs
+index 98c4508537dec9b5a844927ec894dc6101a982c7..a52aee844c6f7c842a0c7043584a49b5a4ba2547 100644
+--- a/dist/blob/lib/drivers/s3.mjs
++++ b/dist/blob/lib/drivers/s3.mjs
+@@ -62,12 +62,22 @@ function mapS3ObjectToBlob(object) {
+ export function createDriver(options) {
+   const baseEndpoint = options.endpoint ?? `https://${options.bucket}.s3.${options.region}.amazonaws.com`;
+   const bucketUrl = options.endpoint && options.bucket ? `${baseEndpoint}/${options.bucket}` : baseEndpoint;
+-  const aws = new AwsClient({
++  const client = new AwsClient({
+     accessKeyId: options.accessKeyId,
+     secretAccessKey: options.secretAccessKey,
+     region: options.region,
++    retries: options.requestTimeoutMs ? 0 : undefined,
+     service: "s3"
+   });
++  const aws = {
++    fetch(url, init = {}) {
++      return client.fetch(url, {
++        ...init,
++        redirect: "error",
++        signal: init.signal ?? (options.requestTimeoutMs ? AbortSignal.timeout(options.requestTimeoutMs) : undefined)
++      });
++    }
++  };
+   return {
+     name: "s3",
+     options,
+@@ -98,6 +108,32 @@ export function createDriver(options) {
+         folders: listOptions?.folded ? prefixes : void 0
+       };
+     },
++    async getStream(pathname, { start, end, signal } = {}) {
++      const headers = new Headers();
++      if (start !== undefined || end !== undefined) {
++        if (!Number.isSafeInteger(start) || start < 0 || (end !== undefined && (!Number.isSafeInteger(end) || end < start))) {
++          throw new RangeError("Invalid byte range");
++        }
++        headers.set("Range", `bytes=${start}-${end ?? ""}`);
++      }
++      const res = await aws.fetch(getObjectUrl(bucketUrl, pathname), { headers, signal });
++      if (res.status !== (headers.has("Range") ? 206 : 200)) {
++        await res.body?.cancel();
++        throw new Error(`S3 read failed: ${res.status}`);
++      }
++      return res;
++    },
++    async copy(source, destination) {
++      const res = await aws.fetch(getObjectUrl(bucketUrl, destination), {
++        method: "PUT",
++        headers: { "x-amz-copy-source": getObjectUrl(`/${options.bucket}`, source) }
++      });
++      // CopyObject can return an error inside an HTTP 200 response.
++      const xml = await res.text();
++      if (!res.ok || !xmlTagContent(xml, "ETag") || xml.includes("<Error")) {
++        throw new Error(`S3 copy failed: ${res.status}`);
++      }
++    },
+     async get(pathname) {
+       const res = await aws.fetch(getObjectUrl(bucketUrl, pathname));
+       if (res.status === 404) {

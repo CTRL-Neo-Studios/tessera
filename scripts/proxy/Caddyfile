@@ -1,0 +1,12 @@
+{
+	admin off
+	persist_config off
+	auto_https off
+	default_sni localhost
+}
+
+https://:19443 {
+	bind 127.0.0.1
+	tls cert.pem key.pem
+	reverse_proxy 127.0.0.1:{$NITRO_PORT}
+}
