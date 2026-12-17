@@ -1,91 +1,30 @@
 <script setup lang="ts">
-import type { DropdownMenuItem, NavigationMenuItem } from "@nuxt/ui";
-import { useAuthSession } from "~/composables/core/useAuthSession";
-import Logo from "~/components/Logo.vue";
-const $as = useAuthSession();
-const $rc = useRuntimeConfig();
+const { loggedIn, signOut } = useUserSession()
+const toast = useToast()
+const pending = ref(false)
 
-const navigationItems = ref<NavigationMenuItem[]>([
-	{
-		label: "About",
-		to: "/about",
-	},
-]);
+watch(loggedIn, (active) => {
+	if (!active) toast.clear()
+})
 
-const userDropdownMenuItems: DropdownMenuItem[][] = [
-	[
-		{
-			label: "Dashboard",
-			icon: "i-lucide-layout-dashboard",
-			to: "/dashboard",
-		},
-	],
-	[
-		{
-			label: "Sign Out",
-			icon: "i-lucide-log-out",
-			async onSelect() {
-				await $as.clear();
-			},
-			color: "error",
-		},
-	],
-];
+async function logout() {
+	pending.value = true
+	try {
+		await signOut()
+	} catch {
+		toast.add({ title: 'Could not sign out. Try again.', color: 'error' })
+	} finally {
+		pending.value = false
+	}
+}
 </script>
 
 <template>
-	<UHeader>
-		<template #left>
-			<NuxtLink to="/" class="flex items-center justify-center gap-1.5 select-none">
-				<Logo class="h-8 w-auto shrink-0"/>
-				<span class="text-xl font-brand text-highlighted">{{$rc.public.siteName}}</span>
-			</NuxtLink>
-		</template>
-		<UNavigationMenu
-			:items="navigationItems"
-			arrow
-			content-orientation="vertical"
-			orientation="horizontal"
-		/>
-		<template #right>
-			<UColorModeButton class="text-muted hover:text-highlighted" aria-label="Toggle Color Mode" />
-			<UtilityAuthState v-slot="{ loggedIn, user }">
-				<UButton v-if="!loggedIn" label="Sign In" to="/signin" />
-				<template v-else>
-					<UDropdownMenu
-						:items="[
-							[
-								{
-									label: 'Dashboard',
-									to: '/dashboard',
-									icon: 'i-lucide-layout-dashboard',
-								},
-							],
-							[
-								{
-									label: 'Sign Out',
-									icon: 'i-lucide-log-out',
-									async onSelect() {
-										await $as.clear();
-									},
-									color: 'error',
-								},
-							],
-						]"
-					>
-						<UButton
-							:avatar="{
-								src: user?.image || undefined,
-								icon: 'i-lucide-user',
-							}"
-							variant="ghost"
-							square
-						/>
-					</UDropdownMenu>
-				</template>
-			</UtilityAuthState>
-		</template>
-	</UHeader>
+	<header class="border-b">
+		<div class="mx-auto flex h-16 max-w-5xl items-center gap-3 px-5 sm:px-8">
+			<Logo class="me-auto" />
+			<UColorModeButton size="lg" />
+			<UButton v-if="loggedIn" color="neutral" variant="link" :loading="pending" label="Sign out" @click="logout" />
+		</div>
+	</header>
 </template>
-
-<style scoped></style>

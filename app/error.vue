@@ -1,24 +1,9 @@
 <script setup lang="ts">
 import type { NuxtError } from '#app'
 
-const props = defineProps({
-	error: Object as () => NuxtError,
-})
-
-const handleError = () => clearError({ redirect: '/' })
+defineProps<{ error: NuxtError }>()
 </script>
 
 <template>
-<!--	<LayoutHeader />-->
-	<UError
-		:error="error"
-		:ui="{
-			statusMessage: 'font-brand',
-			statusCode: 'font-mono text-2xl text-dimmed',
-		}"
-	/>
+	<UError :error="error" :ui="{ statusMessage: 'font-display', statusCode: 'font-mono text-2xl text-muted' }" />
 </template>
-
-<style scoped>
-
-</style>

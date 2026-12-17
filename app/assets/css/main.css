@@ -1,8 +1,79 @@
-@import "tailwindcss";
-@import "@nuxt/ui";
+@import 'tailwindcss';
+@import '@nuxt/ui';
 
 @theme static {
-	--font-sans: "Geist", "Inter", sans-serif;
-	--font-mono: "Geist Mono", "JetBrains Mono", "Consolas", monospace, sans-serif;
-	--font-brand: "Space Grotesk", "Geist";
+	--font-sans: 'Inter', 'Helvetica Neue', Arial, sans-serif;
+	--font-display: 'Instrument Serif', Georgia, serif;
+	--font-mono: 'JetBrains Mono', ui-monospace, monospace;
+	--color-crimson-50: #fff2f2;
+	--color-crimson-100: #ffe2e3;
+	--color-crimson-200: #ffc9cc;
+	--color-crimson-300: #ffa1a8;
+	--color-crimson-400: #f8747e;
+	--color-crimson-500: #e54d59;
+	--color-crimson-600: #c33042;
+	--color-crimson-700: #a52536;
+	--color-crimson-800: #882331;
+	--color-crimson-900: #73222e;
+	--color-crimson-950: #400d16;
+	--color-paper-50: #f2eee5;
+	--color-paper-100: #e5dfd2;
+	--color-paper-200: #d6cfbf;
+	--color-paper-300: #bdb6a7;
+	--color-paper-400: #a9a69d;
+	--color-paper-500: #858279;
+	--color-paper-600: #64625d;
+	--color-paper-700: #45443f;
+	--color-paper-800: #333330;
+	--color-paper-900: #272725;
+	--color-paper-950: #1d1d1c;
+}
+
+:root, .light {
+	--ui-radius: 0;
+	--ui-bg: var(--color-paper-50);
+	--ui-bg-muted: var(--color-paper-100);
+	--ui-bg-elevated: var(--color-paper-200);
+	--ui-bg-inverted: var(--color-paper-950);
+	--ui-border: var(--color-paper-300);
+	--ui-text-muted: var(--color-paper-600);
+	--ui-text-highlighted: var(--color-paper-950);
+	--ui-text-inverted: var(--color-paper-50);
+	--ui-primary: var(--color-crimson-700);
+}
+
+.dark {
+	--ui-bg: var(--color-paper-950);
+	--ui-bg-muted: var(--color-paper-900);
+	--ui-bg-elevated: var(--color-paper-800);
+	--ui-bg-inverted: var(--color-paper-50);
+	--ui-border: var(--color-paper-700);
+	--ui-text-muted: var(--color-paper-400);
+	--ui-text-highlighted: var(--color-paper-50);
+	--ui-text-inverted: var(--color-paper-950);
+	--ui-primary: var(--color-crimson-400);
+}
+
+@layer base {
+	h1 { @apply font-display text-5xl tracking-tight text-highlighted sm:text-6xl; }
+	h2 { @apply text-lg font-semibold tracking-tight text-highlighted; }
+	button:enabled { cursor: pointer; }
+	:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 3px; }
+}
+
+.caption { @apply font-mono text-xs tracking-wider text-muted uppercase; }
+
+.action {
+	clip-path: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px);
+	background: var(--ui-primary);
+	color: var(--ui-text-inverted);
+	transition: background-color 180ms, transform 220ms cubic-bezier(.3, 1.6, .4, 1);
+}
+.action:focus-visible { outline: 2px solid currentColor; outline-offset: -5px; }
+@media (hover: hover) {
+	.action:enabled:hover { background: var(--ui-bg-inverted); }
+}
+.action:enabled:active { transform: scale(.98); transition-duration: 90ms; }
+@media (prefers-reduced-motion: reduce) {
+	.action, .action:enabled:active { transform: none; transition: none; }
 }

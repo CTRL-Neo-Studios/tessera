@@ -29,9 +29,5 @@ export type InferResultType<
 >;
 
 
-export type User = InferSelectModel<typeof schema.user>;
-export type UserInsert = InferInsertModel<typeof schema.user>;
 export type DbFile = InferSelectModel<typeof schema.file>;
 export type DbFileInsert = InferInsertModel<typeof schema.file>;
-
-export type UserRole = User['role']

@@ -2,32 +2,36 @@ name: ci
 
 on: push
 
+permissions:
+  contents: read
+
 jobs:
   ci:
-    runs-on: ${{ matrix.os }}
-
-    strategy:
-      matrix:
-        os: [ubuntu-latest]
-        node: [22]
-
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Install bun
-        uses: oven-sh/setup-bun@v2
-
-      - name: Install node
-        uses: actions/setup-node@v6
+      - uses: actions/checkout@v6
         with:
-          node-version: ${{ matrix.node }}
-
-      - name: Install dependencies
-        run: bun install
-
-      - name: Lint
-        run: bun run lint
-
-      - name: Typecheck
-        run: bun run typecheck
+          path: tessera
+      - uses: actions/checkout@v6
+        with:
+          repository: CTRL-Neo-Studios/client-server-utils
+          path: client-server-utils
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: CTRL-Neo-Studios/isometry-nuxt-auth
+          path: isometry-nuxt-auth
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Build local dependencies
+        run: |
+          (cd client-server-utils && bun install --frozen-lockfile && bun run dev:prepare && bun run prepack)
+          (cd isometry-nuxt-auth && bun install --frozen-lockfile && bun run dev:prepare && bun run prepack)
+      - name: Check Tessera
+        working-directory: tessera
+        run: bun install --frozen-lockfile && bun run typecheck

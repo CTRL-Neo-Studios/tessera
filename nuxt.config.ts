@@ -5,13 +5,13 @@ export default defineNuxtConfig({
 		'@type32/nuxt-ui-extras',
 		'@nuxt/image',
 		'@nuxtjs/i18n',
-		'nuxt-auth-utils',
-		'nuxt-authorization',
 		'@type32/nuxt-cs-utils',
 		'@nuxthub/core',
+		'@type32/isometry-nuxt-auth',
 		'@vueuse/nuxt',
 		'nuxt-security',
-		'motion-v/nuxt'
+		'motion-v/nuxt',
+		'@nuxt/eslint'
 	],
 
 	devtools: {
@@ -38,8 +38,20 @@ export default defineNuxtConfig({
 
 	css: ['~/assets/css/main.css'],
 
+	isometry: {
+		administration: true,
+	},
+
+	auth: {
+		redirects: { login: '/signin', logout: '/signin', sessionExpired: '/signin' },
+		preserveRedirect: false,
+		serverPluginSources: ['./server/passkey.ts'],
+		clientPluginSources: ['./app/passkey.ts'],
+	},
+
 	routeRules: {
-		'/': {prerender: true}
+		'/': { headers: { 'cache-control': 'private, no-store' } },
+		'/signin': { headers: { 'cache-control': 'private, no-store' } },
 	},
 
 	security: {
@@ -60,14 +72,8 @@ export default defineNuxtConfig({
 	},
 
 	runtimeConfig: {
-		oauth: {
-			github: {
-				clientId: '',
-				clientSecret: ''
-			}
-		},
 		public: {
-			siteName: '',
+			siteName: 'CTRL Tessera',
 			siteUrl: '',
 		},
 	},

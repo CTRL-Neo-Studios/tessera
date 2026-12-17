@@ -1,41 +1,16 @@
 <script setup lang="ts">
+const { siteName } = useRuntimeConfig().public
 useHead({
-	meta: [{ name: "viewport", content: "width=device-width, initial-scale=1" }],
-	link: [{ rel: "icon", href: "/favicon.ico" }],
-	htmlAttrs: {
-		lang: "en",
-	},
-});
-
-const $rc = useRuntimeConfig()
-
-const title = $rc.public.siteName as string || 'My Site';
-const description = "My awesome website.";
-
-useSeoMeta({
-	title,
-	description,
-	ogTitle: title,
-	ogDescription: description,
-	ogImage: "https://ui.nuxt.com/assets/templates/nuxt/starter-light.png",
-	twitterCard: "summary_large_image",
-});
-
-useHead({
-	titleTemplate: (titleChunk) => {
-		return !titleChunk?.includes(unref(title))
-			? `${titleChunk} - ${unref(title)}`
-			: unref(title);
-	},
-});
+	htmlAttrs: { lang: 'en' },
+	titleTemplate: title => title ? `${title} · ${siteName}` : siteName,
+	link: [{ rel: 'icon', href: '/v2-ctrl-neo-light-nobg.png' }],
+})
 </script>
 
 <template>
 	<UApp>
 		<NuxtLoadingIndicator color="var(--ui-primary)" />
-
-		<NuxtLayout>
-			<NuxtPage />
-		</NuxtLayout>
+		<LayoutHeader />
+		<NuxtPage />
 	</UApp>
 </template>
