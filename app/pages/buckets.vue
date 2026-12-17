@@ -46,22 +46,33 @@ function remove(id: string) {
 							<p>{{ storageSize(bucket.usedBytes) }} of {{ storageSize(bucket.quotaBytes) }} used</p>
 							<p class="text-muted">{{ storageSize(bucket.reservedBytes) }} reserved · {{ storageSize(bucket.quotaBytes - bucket.usedBytes - bucket.reservedBytes) }} free</p>
 						</div>
-						<UButton
-							v-if="bucket.role === 'owner' || bucket.role === 'manager'"
-							color="neutral" variant="outline" :label="bucket.role === 'owner' ? 'Manage' : 'Sharing'"
-							:aria-expanded="expanded === bucket.id" :trailing-icon="expanded === bucket.id ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-							@click="expanded = expanded === bucket.id ? '' : bucket.id"
-						/>
-						<p v-else class="text-muted">{{ bucket.role === 'viewer' ? 'Read only' : 'Read and write' }}</p>
+						<div class="flex flex-wrap items-center gap-2">
+							<UButton
+								label="Access keys" icon="i-lucide-key-round" color="neutral" variant="outline"
+								:aria-expanded="expanded === `keys:${bucket.id}`" @click="expanded = expanded === `keys:${bucket.id}` ? '' : `keys:${bucket.id}`"
+							/>
+							<UButton
+								v-if="bucket.role === 'owner' || bucket.role === 'manager'"
+								color="neutral" variant="outline" :label="bucket.role === 'owner' ? 'Manage' : 'Sharing'"
+								:aria-expanded="expanded === bucket.id" :trailing-icon="expanded === bucket.id ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+								@click="expanded = expanded === bucket.id ? '' : bucket.id"
+							/>
+							<p v-else class="text-muted">{{ bucket.role === 'viewer' ? 'Read only' : 'Read and write' }}</p>
+						</div>
 					</div>
 				</div>
+				<p v-if="bucket.invalidKeyCount" class="mt-4 border-s-2 border-primary ps-3 text-sm">
+					<strong class="text-primary">{{ bucket.invalidKeyCount }} invalid access {{ bucket.invalidKeyCount === 1 ? 'key' : 'keys' }}.</strong>
+					Open Access keys to review why, create replacements and update affected applications.
+				</p>
+				<BucketKeys v-if="expanded === `keys:${bucket.id}`" :bucket="bucket" :self="data.userId" @saved="refresh()" />
 				<div v-if="expanded === bucket.id && (bucket.role === 'owner' || bucket.role === 'manager')" class="mt-5 grid gap-6 border-s-2 border-primary bg-muted p-5 sm:grid-cols-[1fr_2fr]">
 					<div v-if="bucket.role === 'owner'" class="flex flex-wrap items-start gap-3 sm:flex-col">
 						<BucketSettings :bucket="bucket" :available="available" @saved="refresh()" />
 						<StorageDialog
 							title="Transfer ownership?" submit="Transfer ownership" success="Ownership transferred"
 							:description="`You will lose all access to ${bucket.name} immediately. You cannot undo this.`"
-							:save="() => transfer(bucket.id)" @open="recipient = ''" @saved="refresh()"
+							:key-impact="{ bucketId: bucket.id, userId: data.userId }" :save="() => transfer(bucket.id)" @open="recipient = ''" @saved="refresh()"
 						>
 							<template #trigger><UButton label="Transfer ownership" color="neutral" variant="outline" /></template>
 							<UFormField label="New owner email" name="email" :help="`Choose a verified member who can create buckets and has a free slot and ${storageSize(bucket.quotaBytes)} available.`">
@@ -72,12 +83,12 @@ function remove(id: string) {
 						<StorageDialog
 							title="Delete bucket?" submit="Delete bucket" success="Bucket deleted"
 							:description="`Permanently delete ${bucket.name} for everyone? Only empty buckets can be deleted. This cannot be undone.`"
-							:save="() => remove(bucket.id)" @saved="refresh()"
+							:key-impact="{ bucketId: bucket.id }" :save="() => remove(bucket.id)" @saved="refresh()"
 						>
 							<template #trigger><UButton label="Delete bucket" variant="link" :disabled="!!(bucket.objectCount || bucket.usedBytes || bucket.reservedBytes)" /></template>
 						</StorageDialog>
 					</div>
-					<BucketMembers :bucket-id="bucket.id" :self="data.userId" class="min-w-0 sm:col-start-2" />
+					<BucketMembers :bucket-id="bucket.id" :self="data.userId" class="min-w-0 sm:col-start-2" @saved="refresh()" />
 				</div>
 			</section>
 		</template>

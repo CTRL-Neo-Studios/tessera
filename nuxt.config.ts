@@ -92,6 +92,12 @@ export default defineNuxtConfig({
 	nitro: { experimental: { tasks: true } },
 
 	runtimeConfig: {
+		s3: {
+			region: 'us-east-1',
+			origin: '',
+			encryptionKeys: '',
+			corsOrigins: '',
+		},
 		storage: {
 			endpoint: '',
 			region: '',

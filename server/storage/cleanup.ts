@@ -1,4 +1,4 @@
-import { and, eq, isNull, lte, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm'
 import { db, schema } from 'hub:db'
 import type { Transaction } from './allocations'
 import { boundParent, type Parent } from './namespace'
@@ -7,9 +7,10 @@ const { storageCleanup: job, objectRevision: revision, bucket, object, upload } 
 const now = sql`clock_timestamp()`
 const retention = sql`interval '7 days'`
 
-export async function retire(tx: Transaction, bucketId: string, id: string) {
-	await tx.update(revision).set({ retiredAt: now }).where(eq(revision.id, id))
-	await tx.insert(job).values({ id, bucketId, initiating: false, runAfter: sql`${now} + ${retention}` })
+export async function retire(tx: Transaction, bucketId: string, ids: string[]) {
+	const rows = await tx.update(revision).set({ retiredAt: now }).where(inArray(revision.id, ids)).returning({ size: revision.size })
+	await tx.insert(job).values(ids.map(id => ({ id, bucketId, initiating: false, runAfter: sql`${now} + ${retention}` })))
+	return rows.reduce((total, row) => total + row.size, 0)
 }
 
 // Always lock the bucket first. Only the transaction that removes an upload releases its charge.

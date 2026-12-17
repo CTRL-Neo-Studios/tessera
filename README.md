@@ -1,6 +1,6 @@
 # CTRL Tessera
 
-Tessera uses Isometry for verified email/password accounts, database sessions and instance operators. Passkeys extend the same Better Auth account. Operators connect a private S3 parent and distribute storage. Members provision and share virtual buckets and transfer objects via the session API. The public S3 gateway and file browser are not available yet.
+Tessera uses Isometry for verified email/password accounts, database sessions and instance operators. Passkeys extend the same Better Auth account. Operators connect a private S3 parent and distribute storage. Members provision and share virtual buckets and transfer objects via the session API or scoped S3 credentials. The file browser is not available yet.
 
 ## Run locally
 
@@ -54,6 +54,18 @@ For transfer verification use a disposable test parent, not a production bucket.
 
 Provisioning changes PostgreSQL metadata only. It does not create provider buckets, import files or claim a parent prefix.
 
+## Connect S3 clients
+
+1. Generate a **separate** encryption key with `openssl rand -hex 32`. Set `NUXT_S3_ENCRYPTION_KEYS=v1:<the 64 hex digits>` at server startup. Protect and back up this setting separately from PostgreSQL. To rotate, prepend a new version and retain the previous entries, e.g. `v2:<new>,v1:<old>`. Removing an entry disables verification of all credentials encrypted with it. Rotate those credentials first.
+2. Use `https://your-console.example/api/v1/s3` or set `NUXT_S3_ORIGIN=https://s3.example.com` for a separate hostname serving S3 at `/` in the same process. The mounted endpoint stays available on the console. Terminate TLS at a trusted proxy; preserve **Host including port, request path, query, signed headers and body**. Do not rewrite, redirect, normalize repeated slashes, decompress or buffer uploads. Disable access logging of signed URLs and authorization headers. Apply connection, timeout and rate limits at the proxy. Keep the Node listener private.
+3. Open **Buckets → Access keys → Create key**. Select only the required operations and optionally a literal prefix and expiry. A prefix of `images/` does not grant access to `images-private/`; supply `Prefix: 'images/'` when listing. Save the secret immediately. There is no recovery or redisplay. Never supply parent credentials to members.
+4. Copy the SDK or CLI settings from that panel. Use path-style addressing, SigV4 and `NUXT_S3_REGION` (default `us-east-1`, independent of the parent). For example, after configuring the profile, run `aws --profile tessera s3api list-objects-v2 --bucket my-bucket --prefix images/`. Keys are bound to one member and bucket. A rename changes the name to use in client settings.
+5. For browsers, generate short-lived presigned GET/PUT URLs on a trusted server. Only list trusted, exact browser origins in `NUXT_S3_CORS_ORIGINS` (comma-separated); use `credentials: 'omit'`. Send the signed headers and exact bytes, including any checksum bound by the presigner. URLs are bearer credentials until expiry or revocation. Object responses download as attachments.
+
+**Rotation and offboarding:** Rotate replaces the key immediately. For a rolling change, issue another key first, switch clients, then revoke the old key. Before removing or suspending a member, review the named keys and last use. Suspension, membership loss, transfer away or losing a required permission permanently invalidates affected keys and signed links. Restoration does not reactivate them. A remaining member should create replacements and update applications. Unfinished multipart uploads cannot move to replacement credentials; run cleanup after expiry.
+
+Supported: scoped ListBuckets, HeadBucket, ListObjectsV2, HeadObject, single-range GetObject, PutObject, same-bucket CopyObject, DeleteObject(s), CreateMultipartUpload, UploadPart, ListParts, CompleteMultipartUpload and AbortMultipartUpload. Use the same key and object path throughout a multipart upload. The same quotas, 16 MiB part cap, parent copy limits and deadlines as the session API apply. Supply a content length or `aws-chunked` decoded length. No bucket provisioning through S3, virtual-host addressing, IAM, ACLs, versioning or public access.
+
 ### Management API
 
 Use a signed-in session and send `Origin` matching `NUXT_PUBLIC_SITE_URL` and `Content-Type: application/json` for mutations. Sizes are integer bytes. Bucket routes use the immutable ID returned at creation.
@@ -67,6 +79,8 @@ Use a signed-in session and send `Origin` matching `NUXT_PUBLIC_SITE_URL` and `C
 | `/api/v1/buckets/:id` | `PATCH` `{ name?, quotaBytes? }`; `DELETE` `{}` |
 | `/api/v1/buckets/:id/members` | `GET` shared access; `PUT` `{ email, role }` with `viewer`, `contributor` or `manager`; `DELETE` `{ userId }` |
 | `/api/v1/buckets/:id/transfer` or `/recover` | `POST` `{ email }` |
+| `/api/v1/buckets/:id/keys` | `GET` settings and visible keys; `POST` `{ label, operations, prefix?, expiresAt?, replaceId? }` returns the secret once; `DELETE` `{ accessKeyId }` |
+| `/api/v1/users/:id/keys` | `GET` operator review before suspension |
 
 ### Object API
 

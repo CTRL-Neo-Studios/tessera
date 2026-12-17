@@ -71,11 +71,32 @@ export const object = pgTable('object', {
 	revisionId: uuid().notNull().unique().references(() => objectRevision.id),
 }, t => [primaryKey({ columns: [t.bucketId, t.key] })])
 
+// Keep issuer IDs for warnings and pending upload cleanup after an account is deleted.
+export const accessKey = pgTable('access_key', {
+	id: text().primaryKey(),
+	bucketId: uuid().notNull().references(() => bucket.id, { onDelete: 'cascade' }),
+	actorId: text().notNull(),
+	label: text().notNull(),
+	encryptedSecret: text().notNull(),
+	operations: text({ enum: ['list', 'read', 'write', 'delete'] }).array().notNull(),
+	prefix: text().notNull(),
+	expiresAt: instant(),
+	lastUsedAt: instant(),
+	revokedAt: instant(),
+	reason: text(),
+}, t => [
+	index('access_key_bucket_idx').on(t.bucketId),
+	index('access_key_actor_idx').on(t.actorId),
+	check('valid_operations', sql`cardinality(${t.operations}) > 0 and ${t.operations} <@ array['list','read','write','delete']`),
+	check('valid_revocation', sql`(${t.revokedAt} is null) = (${t.reason} is null)`),
+])
+
 export const upload = pgTable('upload', {
 	id: uuid().primaryKey().defaultRandom(),
 	bucketId: uuid().notNull().references(() => bucket.id),
 	key: text().notNull(),
-	actorId: text().notNull().references(() => user.id),
+	actorId: text().notNull(),
+	accessKeyId: text().references(() => accessKey.id),
 	baseRevisionId: uuid(),
 	baseSize: bytes(),
 	size: bytes(),
@@ -97,6 +118,7 @@ export const uploadPart = pgTable('upload_part', {
 	size: bytes(),
 	etag: text(),
 	checksum: text(),
+	checksums: jsonb().$type<Record<string, string>>().notNull().default({}),
 	pendingUntil: instant(),
 }, t => [primaryKey({ columns: [t.uploadId, t.partNumber] })])
 

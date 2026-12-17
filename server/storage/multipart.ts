@@ -3,12 +3,11 @@ import { and, eq, gt, isNotNull, sql } from 'drizzle-orm'
 import { getRouterParam, type RequestEvent } from 'nuxt/server'
 import { db, schema } from 'hub:db'
 import { z } from 'zod'
-import { authorize } from './access'
 import type { Transaction } from './allocations'
 import { release } from './cleanup'
 import { reject } from './console'
 import { provider, type Parent } from './namespace'
-import { activeUpload, attempt, idle, lease, publish, quotedEtag, reserve, type Scope, type Upload } from './objects'
+import { activeUpload, attempt, authorizeScope, idle, lease, publish, quotedEtag, reserve, type Scope, type Upload } from './objects'
 import { blocks, partNumber, type Payload } from './writes'
 
 const { bucket, upload, uploadPart: part } = schema
@@ -31,9 +30,9 @@ async function openUpload(tx: Transaction, scope: Scope, id: string) {
 
 export function listParts(scope: Scope, id: string) {
 	return db.transaction(async (tx) => {
-		await authorize(tx, scope.bucketId, scope.actorId, 'write')
+		await authorizeScope(tx, scope, 'write')
 		await openUpload(tx, scope, id)
-		return tx.select({ partNumber: part.partNumber, size: part.size, etag: part.etag }).from(part)
+		return tx.select({ partNumber: part.partNumber, size: part.size, etag: part.etag, checksums: part.checksums }).from(part)
 			.where(and(eq(part.uploadId, id), isNotNull(part.etag))).orderBy(part.partNumber)
 	}, { isolationLevel: 'repeatable read', accessMode: 'read only' })
 }
@@ -48,7 +47,7 @@ export async function putPart(parent: Parent, scope: Scope, id: string, number: 
 	if (payload.size > maxPart) reject(413, 'Parts may not exceed 16 MiB')
 	const slot = and(eq(part.uploadId, id), eq(part.partNumber, number))
 	const { upstreamId, pendingUntil } = await db.transaction(async (tx) => {
-		const target = await authorize(tx, scope.bucketId, scope.actorId, 'write', true)
+		const target = await authorizeScope(tx, scope, 'write', true)
 		const row = await openUpload(tx, scope, id)
 		const [previous] = await tx.select({ size: part.size, busy: sql<boolean>`${part.pendingUntil} > clock_timestamp()` }).from(part).where(slot)
 		if (previous?.busy) reject(409, 'Part is being replaced')
@@ -70,9 +69,9 @@ export async function putPart(parent: Parent, scope: Scope, id: string, number: 
 			const etag = quotedEtag(result.etag)
 			if (payload.signal.aborted) reject(400, 'Upload interrupted')
 			await db.transaction(async (tx) => {
-				await authorize(tx, scope.bucketId, scope.actorId, 'write', true)
+				await authorizeScope(tx, scope, 'write', true)
 				await openUpload(tx, scope, id)
-				const [saved] = await tx.update(part).set({ pendingUntil: null, etag, checksum })
+				const [saved] = await tx.update(part).set({ pendingUntil: null, etag, checksum, checksums: payload.checksums ?? {} })
 					.where(and(claimed, gt(part.pendingUntil, sql`clock_timestamp()`))).returning({ number: part.partNumber })
 				if (!saved) reject(409, 'Part reservation expired')
 			})
@@ -90,18 +89,25 @@ export async function putPart(parent: Parent, scope: Scope, id: string, number: 
 	}
 }
 
-export async function completeUpload(parent: Parent, scope: Scope, id: string, parts: z.infer<typeof manifest>['parts']) {
+type Part = z.infer<typeof manifest>['parts'][number] & { checksums?: Record<string, string> }
+
+export async function completeUpload(parent: Parent, scope: Scope, id: string, parts: Part[],
+	verify?: (saved: (typeof part.$inferSelect)[]) => Promise<void>) {
 	const { row, checksum } = await db.transaction(async (tx) => {
-		await authorize(tx, scope.bucketId, scope.actorId, 'write', true)
+		await authorizeScope(tx, scope, 'write', true)
 		const row = await openUpload(tx, scope, id)
 		const saved = await tx.select().from(part).where(eq(part.uploadId, id)).orderBy(part.partNumber)
 		if (saved.length !== parts.length) reject(400, 'Include all uploaded parts')
 		const hash = createHash('sha256')
 		for (const [index, p] of saved.entries()) {
 			if (!p.checksum || p.etag !== parts[index]!.etag || p.partNumber !== parts[index]!.partNumber) reject(400, 'Parts are incomplete, changed or out of order')
+			for (const [header, value] of Object.entries(parts[index]!.checksums ?? {})) {
+				if (p.checksums[header] !== value) reject(400, 'Part checksum mismatch')
+			}
 			if (index < saved.length - 1 && p.size < 5 * 1024 * 1024) reject(400, 'Non-final parts must be at least 5 MiB')
 			hash.update(Buffer.from(p.checksum, 'hex'))
 		}
+		if (verify) await verify(saved)
 		await tx.update(upload).set({ busy: true, expiresAt: lease }).where(eq(upload.id, id))
 		return { row, checksum: `${hash.digest('hex')}-${saved.length}` }
 	})
@@ -116,7 +122,7 @@ export async function completeUpload(parent: Parent, scope: Scope, id: string, p
 
 export function abortUpload(scope: Scope, id: string) {
 	return db.transaction(async (tx) => {
-		await authorize(tx, scope.bucketId, scope.actorId, 'write', true)
+		await authorizeScope(tx, scope, 'write', true)
 		await openUpload(tx, scope, id)
 		const [active] = await tx.select({ number: part.partNumber }).from(part)
 			.where(and(eq(part.uploadId, id), gt(part.pendingUntil, sql`clock_timestamp()`))).limit(1)

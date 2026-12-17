@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const props = defineProps<{ bucketId: string, self: string }>()
+const emit = defineEmits<{ saved: [] }>()
 const path = `/api/v1/buckets/${props.bucketId}/members` as const
 const { state: members, error, isLoading, execute: load } = useAsyncState(() => $fetch(path), null)
 const roles = [
@@ -9,6 +10,17 @@ const roles = [
 ]
 const email = ref('')
 const role = ref('viewer')
+const existing = computed(() => members.value?.find(member => member.email === email.value.toLowerCase()))
+
+function demotion(member?: { userId: string, role: string }) {
+	if (!member || role.value === member.role || member.role === 'viewer' || role.value === 'manager') return
+	return { bucketId: props.bucketId, userId: member.userId, role: role.value }
+}
+
+function saved() {
+	emit('saved')
+	load()
+}
 
 function share(address: string) {
 	return $fetch(path, { method: 'PUT', body: { email: address, role: role.value } })
@@ -33,18 +45,27 @@ function remove(userId: string) {
 					<p class="text-muted capitalize">{{ member.role }}{{ member.suspended ? ' · Suspended' : '' }}</p>
 				</div>
 				<template v-if="member.userId !== self">
-					<StorageDialog v-if="!member.suspended" title="Edit role" :description="member.email" submit="Save role" success="Role saved" :save="() => share(member.email)" @open="role = member.role" @saved="load()">
+					<StorageDialog
+						v-if="!member.suspended" title="Edit role" :description="member.email" submit="Save role" success="Role saved"
+						:key-impact="demotion(member)" :save="() => share(member.email)" @open="role = member.role" @saved="saved"
+					>
 						<template #trigger><UButton label="Edit role" color="neutral" variant="outline" /></template>
 						<UFormField label="Role" name="role">
 							<USelect v-model="role" :items="roles" class="w-full" size="lg" />
 						</UFormField>
 					</StorageDialog>
-					<StorageDialog title="Remove member?" :description="`${member.email} will lose access to this bucket immediately.`" submit="Remove member" success="Member removed" :save="() => remove(member.userId)" @saved="load()">
+					<StorageDialog
+						title="Remove member?" :description="`${member.email} will lose access to this bucket immediately.`" submit="Remove member" success="Member removed"
+						:key-impact="{ bucketId, userId: member.userId }" :save="() => remove(member.userId)" @saved="saved"
+					>
 						<template #trigger><UButton label="Remove" color="neutral" variant="outline" /></template>
 					</StorageDialog>
 				</template>
 			</div>
-			<StorageDialog title="Add member" description="Enter a verified account email. If this person already has access, this replaces their role." submit="Save access" success="Access saved" :save="() => share(email)" @open="email = ''; role = 'viewer'" @saved="load()">
+			<StorageDialog
+				title="Add member" description="Enter a verified account email. If this person already has access, this replaces their role." submit="Save access" success="Access saved"
+				:key-impact="demotion(existing)" :save="() => share(email)" @open="email = ''; role = 'viewer'" @saved="saved"
+			>
 				<template #trigger><UButton label="Add member" icon="i-lucide-user-plus" color="neutral" variant="outline" /></template>
 				<UFormField label="Member email" name="email">
 					<UInput v-model.trim="email" type="email" required class="w-full" size="lg" />

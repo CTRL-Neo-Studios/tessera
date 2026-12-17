@@ -1,6 +1,6 @@
 # CTRL Tessera — storage architecture and first release plan
 
-**Status:** Phases 0–3 complete with local S3 and PostgreSQL · Phases 4–6 planned · **Deployment:** one self-hosted Nuxt/Nitro Node application, PostgreSQL and one private S3 parent bucket
+**Status:** Phases 0–4 complete with local S3 and PostgreSQL · Phases 5–6 planned · **Deployment:** one self-hosted Nuxt/Nitro Node application, PostgreSQL and one private S3 parent bucket
 
 An operator connects MEGA S4 or another S3-compatible provider once. A member with an allocation creates a virtual bucket, issues a scoped key and copies working client settings. No member needs a provider account, the parent credentials or an IAM policy document.
 
@@ -151,10 +151,18 @@ Use a fresh disposable PostgreSQL database, apply migrations, build, then run `T
 
 The [session API](../README.md#object-api) uses one writer per key. Independent multipart parts can transfer in parallel. An operator binds the parent explicitly and runs the `storage:cleanup` Nitro task. Retired revisions have a seven-day recovery window. Automated scheduling and restore drills remain Phase 6.
 
-### 4. Issue keys and serve S3 clients
+### 4. Issue keys and serve S3 clients — complete
 
-- [ ] Deliver one-time credential display, copyable SDK/CLI settings, scoped keys, rotation, invalid-key warnings and both S3 endpoint forms.
-- [ ] Run the compatibility target end to end. Test tampered and expired requests, cross-bucket access, direct administrative suspension, reinstatement, revoked presigned URLs and replacement keys.
+- [x] Deliver one-time credential display, copyable SDK/CLI settings, scoped keys, rotation, invalid-key warnings and both S3 endpoint forms.
+- [x] Run the compatibility target end to end. Test tampered and expired requests, cross-bucket access, direct administrative suspension, reinstatement, revoked presigned URLs and replacement keys.
+
+See [Connect S3 clients](../README.md#connect-s3-clients) for configuration and limits. To exercise both TLS endpoints with a fresh migrated test database, build Tessera and run with AWS CLI v2 and OpenSSL on `PATH`:
+
+```sh
+tools=$(mktemp -d)
+npm install --prefix "$tools" @aws-sdk/client-s3@3.1192.0 @aws-sdk/s3-request-presigner@3.1192.0
+TESSERA_TEST_GATEWAY=1 TESSERA_TEST_DATABASE_URL="$DATABASE_URL" NODE_PATH="$tools/node_modules" node --test test/gateway.test.mjs
+```
 
 ### 5. Build the file browser
 

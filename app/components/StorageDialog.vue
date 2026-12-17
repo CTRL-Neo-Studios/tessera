@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import type { KeyImpact } from '~/utils/storageKeys'
+
 const props = defineProps<{
+	keyImpact?: KeyImpact
 	title: string
 	description: string
 	submit: string
@@ -11,6 +14,8 @@ const open = ref(false)
 const pending = ref(false)
 const error = ref('')
 const toast = useToast()
+const affected = useTemplateRef('affected')
+const checkingKeys = computed(() => !!props.keyImpact && !affected.value?.isReady)
 
 function toggle(value: boolean) {
 	if (pending.value) return
@@ -22,7 +27,7 @@ function toggle(value: boolean) {
 }
 
 async function save() {
-	if (pending.value) return
+	if (pending.value || checkingKeys.value) return
 	pending.value = true
 	error.value = ''
 	try {
@@ -31,9 +36,7 @@ async function save() {
 		toast.add({ id: 'storage-change', title: props.success, duration: 2500 })
 		emit('saved')
 	} catch (cause) {
-		const failure = cause as { data?: { statusMessage?: string }, statusMessage?: string, statusCode?: number }
-		error.value = failure.statusCode === 429 ? 'Too many requests. Wait a minute and try again.'
-			: failure.data?.statusMessage || failure.statusMessage || 'Could not confirm this change. Reload to check before trying again.'
+		error.value = storageError(cause)
 	} finally {
 		pending.value = false
 	}
@@ -48,13 +51,14 @@ async function save() {
 		<slot name="trigger" />
 		<template #body>
 			<form class="space-y-5 text-sm wrap-anywhere" :aria-busy="pending" @submit.prevent="save">
-				<fieldset v-if="$slots.default" :disabled="pending" class="min-w-0 space-y-4">
+				<fieldset v-if="$slots.default || keyImpact" :disabled="pending" class="min-w-0 space-y-4">
 					<slot />
+					<AffectedKeys v-if="open && keyImpact" :key="keyImpact.userId" ref="affected" :impact="keyImpact" />
 				</fieldset>
 				<p v-if="error" role="alert" class="text-primary">{{ error }}</p>
 				<div class="flex flex-wrap justify-end gap-3">
 					<UButton color="neutral" variant="outline" label="Cancel" size="lg" :disabled="pending" @click="toggle(false)" />
-					<UButton class="action" type="submit" size="lg" :label="submit" :loading="pending" />
+					<UButton class="action" type="submit" size="lg" :label="submit" :loading="pending" :disabled="checkingKeys" />
 				</div>
 			</form>
 		</template>

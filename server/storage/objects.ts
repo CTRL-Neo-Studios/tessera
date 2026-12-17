@@ -1,18 +1,27 @@
-import { and, eq, gt, sql } from 'drizzle-orm'
+import { and, eq, gt, inArray, sql } from 'drizzle-orm'
 import { db, schema } from 'hub:db'
 import type { z } from 'zod'
 import { authorize, type attributes } from './access'
 import type { Transaction } from './allocations'
 import { discard, retire } from './cleanup'
 import { reject } from './console'
+import { checkKey } from './keys'
 import { provider, type Parent } from './namespace'
 
 const { bucket, object, objectRevision: revision, upload } = schema
 export type Upload = typeof upload.$inferSelect
 export type Attributes = z.infer<typeof attributes>
-export type Scope = { bucketId: string, actorId: string }
+export type Scope = { bucketId: string, actorId: string, accessKeyId?: string | null, key?: string }
 export const lease = sql`clock_timestamp() + interval '15 minutes'`
 export const idle = sql`clock_timestamp() + interval '24 hours'`
+
+// Lock in the same order as key management: bucket, identity, credential.
+export async function authorizeScope(tx: Transaction, scope: Scope, access: 'read' | 'write' | 'delete', lock = false) {
+	const { bucketId, actorId, accessKeyId } = scope
+	const target = await authorize(tx, bucketId, actorId, access, lock)
+	if (accessKeyId) await checkKey(tx, accessKeyId, bucketId, actorId, lock)
+	return target
+}
 
 function location(bucketId: string, key: string) {
 	return and(eq(object.bucketId, bucketId), eq(object.key, key))
@@ -36,7 +45,7 @@ export async function reserve(tx: Transaction, target: typeof bucket.$inferSelec
 
 export function begin(scope: Scope, fields: Attributes, size: number, initiating: boolean) {
 	return db.transaction(async (tx) => {
-		const target = await authorize(tx, scope.bucketId, scope.actorId, 'write', true)
+		const target = await authorizeScope(tx, scope, 'write', true)
 		await requireIdle(tx, target.id, fields.key)
 		const old = await current(tx, target.id, fields.key)
 		const baseSize = old?.size ?? 0
@@ -52,7 +61,9 @@ export function begin(scope: Scope, fields: Attributes, size: number, initiating
 export async function activeUpload(tx: Transaction, scope: Scope, id: string) {
 	const [row] = await tx.select().from(upload).where(and(eq(upload.id, id), eq(upload.bucketId, scope.bucketId),
 		eq(upload.actorId, scope.actorId), gt(upload.expiresAt, sql`clock_timestamp()`)))
-	if (!row) reject(404, 'Upload not found or expired')
+	if (!row || row.accessKeyId !== (scope.accessKeyId ?? null) || (scope.key !== undefined && row.key !== scope.key)) {
+		reject(404, 'Upload not found or expired')
+	}
 	return row
 }
 
@@ -80,13 +91,14 @@ export async function publish(parent: Parent, row: Upload, expected: string | un
 	return db.transaction(async (tx) => {
 		// Lock both sides in UUID order so opposite copies cannot deadlock.
 		if (source && source.bucketId < bucketId) await authorize(tx, source.bucketId, actorId, 'read', true)
-		const target = await authorize(tx, bucketId, actorId, 'write', true)
+		const target = await authorizeScope(tx, row, 'write', true)
 		if (source && source.bucketId > bucketId) await authorize(tx, source.bucketId, actorId, 'read', true)
 		if (source && (await current(tx, source.bucketId, source.key))?.id !== source.id) reject(409, 'Copy source changed')
 		const pending = await activeUpload(tx, row, id)
 		const previous = await current(tx, bucketId, key)
 		if ((previous?.id ?? null) !== pending.baseRevisionId) reject(409, 'Object changed during upload')
-		await tx.insert(revision).values({ id, bucketId, key, size, etag, checksum, contentType, metadata })
+		const [saved] = await tx.insert(revision).values({ id, bucketId, key, size, etag, checksum, contentType, metadata })
+			.returning({ createdAt: revision.createdAt })
 		await tx.insert(object).values({ bucketId, key, revisionId: id }).onConflictDoUpdate({
 			target: [object.bucketId, object.key], set: { revisionId: id },
 		})
@@ -95,15 +107,15 @@ export async function publish(parent: Parent, row: Upload, expected: string | un
 			reservedBytes: target.reservedBytes - pending.reservedBytes,
 			objectCount: target.objectCount + (previous ? 0 : 1),
 		}).where(eq(bucket.id, bucketId))
-		if (previous) await retire(tx, bucketId, previous.id)
+		if (previous) await retire(tx, bucketId, [previous.id])
 		await tx.delete(upload).where(eq(upload.id, id))
-		return { key, size, etag, checksum }
+		return { key, size, etag, checksum, createdAt: saved!.createdAt }
 	})
 }
 
 export async function copyObject(parent: Parent, scope: Scope, sourceBucketId: string, sourceKey: string, key: string) {
 	const source = await db.transaction(async (tx) => {
-		await authorize(tx, sourceBucketId, scope.actorId, 'read')
+		await authorizeScope(tx, { ...scope, bucketId: sourceBucketId }, 'read')
 		return current(tx, sourceBucketId, sourceKey)
 	}, { isolationLevel: 'repeatable read', accessMode: 'read only' })
 	if (!source) reject(404, 'Copy source not found')
@@ -114,14 +126,24 @@ export async function copyObject(parent: Parent, scope: Scope, sourceBucketId: s
 	})
 }
 
-export async function deleteObject({ bucketId, actorId }: Scope, key: string) {
-	await db.transaction(async (tx) => {
-		const target = await authorize(tx, bucketId, actorId, 'delete', true)
-		await requireIdle(tx, bucketId, key)
-		const old = await current(tx, bucketId, key)
-		if (!old) return
-		await tx.delete(object).where(location(bucketId, key))
-		await tx.update(bucket).set({ usedBytes: target.usedBytes - old.size, objectCount: target.objectCount - 1 }).where(eq(bucket.id, bucketId))
-		await retire(tx, bucketId, old.id)
+export function deleteObjects(scope: Scope, keys: string[]) {
+	const { bucketId } = scope
+	return db.transaction(async (tx) => {
+		const target = await authorizeScope(tx, scope, 'delete', true)
+		const pending = await tx.select({ key: upload.key }).from(upload).where(and(eq(upload.bucketId, bucketId), inArray(upload.key, keys)))
+		const busy = new Set(pending.map(row => row.key))
+		const idleKeys = busy.size ? keys.filter(key => !busy.has(key)) : keys
+		if (!idleKeys.length) return busy
+		const removed = await tx.delete(object).where(and(eq(object.bucketId, bucketId), inArray(object.key, idleKeys)))
+			.returning({ id: object.revisionId })
+		if (removed.length) {
+			const freed = await retire(tx, bucketId, removed.map(row => row.id))
+			await tx.update(bucket).set({ usedBytes: target.usedBytes - freed, objectCount: target.objectCount - removed.length }).where(eq(bucket.id, bucketId))
+		}
+		return busy
 	})
+}
+
+export async function deleteObject(scope: Scope, key: string) {
+	if ((await deleteObjects(scope, [key])).size) reject(409, 'Another write is in progress for this key')
 }

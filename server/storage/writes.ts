@@ -3,13 +3,14 @@ import { and, eq, gt, sql } from 'drizzle-orm'
 import { getRequestHeader, type RequestEvent } from 'nuxt/server'
 import { db, schema } from 'hub:db'
 import { z } from 'zod'
+import { S3Error } from '../s3/error'
 import { consoleSession, bucketId, reject } from './console'
 import { provider, type Parent } from './namespace'
 import { attempt, begin, idle, lease, publish, type Attributes, type Scope, type Upload } from './objects'
 
 const block = 8 * 1024 * 1024
 const { upload } = schema
-export type Payload = { size: number, body: ReadableStream<Uint8Array> | null, signal: AbortSignal }
+export type Payload = { size: number, body: ReadableStream<Uint8Array> | null, signal: AbortSignal, checksums?: Record<string, string> }
 
 export async function binaryRequest(event: RequestEvent) {
 	const { user } = await consoleSession(event, 'application/octet-stream')
@@ -37,7 +38,10 @@ export async function* blocks({ body, size, signal }: Payload, limit: number) {
 	let done = false
 	try {
 		while (reader && !deadline.aborted) {
-			const next = await reader.read().catch(() => reject(400, 'Upload interrupted'))
+			const next = await reader.read().catch((error) => {
+				if (error instanceof S3Error) throw error
+				reject(400, 'Upload interrupted')
+			})
 			if (next.done) break
 			const chunk = next.value
 			if (chunk.byteLength > remaining) reject(400, 'Upload exceeds declared length')

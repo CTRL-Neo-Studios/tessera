@@ -1,10 +1,8 @@
 <script setup lang="ts">
 defineProps<{ self: string }>()
 const client = useAuthClient()!
-const toast = useToast()
 const limit = 20
 const page = ref(1)
-const pending = ref('')
 const { data, status, refresh } = await useAsyncData('members', async () => {
 	const result = await client.admin.listUsers({ query: {
 		limit, offset: (page.value - 1) * limit, sortBy: 'createdAt', sortDirection: 'desc',
@@ -14,22 +12,8 @@ const { data, status, refresh } = await useAsyncData('members', async () => {
 }, { watch: [page], server: false })
 
 async function setSuspended(userId: string, suspend: boolean) {
-	if (pending.value) return
-	if (suspend && !window.confirm('Suspend this account and revoke all its sessions?')) return
-	pending.value = userId
-	try {
-		const result = suspend ? await client.admin.banUser({ userId }) : await client.admin.unbanUser({ userId })
-		if (result.error) {
-			toast.add({ title: 'Access change denied. Operators cannot be suspended.', color: 'error' })
-			return
-		}
-		await refresh()
-		toast.add({ title: suspend ? 'Account suspended' : 'Access restored' })
-	} catch {
-		toast.add({ title: 'Could not reach the account service. Try again.', color: 'error' })
-	} finally {
-		pending.value = ''
-	}
+	const result = suspend ? await client.admin.banUser({ userId }) : await client.admin.unbanUser({ userId })
+	if (result.error) throw createError({ statusMessage: 'Access change denied. Operators cannot be suspended.' })
 }
 </script>
 
@@ -45,7 +29,20 @@ async function setSuspended(userId: string, suspend: boolean) {
 					<span class="text-muted">{{ member.banned ? 'Suspended' : member.emailVerified ? 'Verified' : 'Awaiting verification' }}</span>
 				</div>
 				<span v-if="member.id === self" class="caption">You</span>
-				<UButton v-else color="neutral" variant="outline" :label="member.banned ? 'Restore' : 'Suspend'" :disabled="!!pending" :loading="pending === member.id" @click="setSuspended(member.id, !member.banned)" />
+				<StorageDialog
+					v-else-if="member.banned" title="Restore account?" submit="Restore" success="Access restored"
+					:description="`${member.email} will be able to sign in again. Revoked access keys will not work again.`"
+					:save="() => setSuspended(member.id, false)" @saved="refresh()"
+				>
+					<template #trigger><UButton color="neutral" variant="outline" label="Restore" /></template>
+				</StorageDialog>
+				<StorageDialog
+					v-else title="Suspend account?" submit="Suspend account" success="Account suspended"
+					:description="`Revoke all sessions and permanently invalidate all access keys for ${member.email}.`"
+					:key-impact="{ userId: member.id }" :save="() => setSuspended(member.id, true)" @saved="refresh()"
+				>
+					<template #trigger><UButton color="neutral" variant="outline" label="Suspend" /></template>
+				</StorageDialog>
 			</div>
 			<UPagination v-if="data && data.total > limit" v-model:page="page" :items-per-page="limit" :total="data.total" class="pt-4" />
 		</div>

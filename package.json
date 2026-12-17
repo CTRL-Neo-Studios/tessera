@@ -10,6 +10,7 @@
     "typecheck": "nuxt typecheck"
   },
   "dependencies": {
+    "@aws-sdk/checksums": "3.1002.11",
     "@better-auth/passkey": "1.7.29",
     "@electric-sql/pglite": "^0.6.3",
     "@iconify-json/lucide": "^1.2.167",
@@ -35,12 +36,14 @@
     "nuxt": "^4.7.1",
     "nuxt-security": "2.7.0",
     "postgres": "^4.3.0",
+    "sax": "1.6.1",
     "tailwindcss": "^4.3.5",
     "vue": "^3.5.47",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@nuxt/devtools": "^4.3.0",
+    "@types/sax": "^1.2.7",
     "auth": "1.7.29",
     "typescript": "6.0.3",
     "vue-tsc": "^3.4.2"

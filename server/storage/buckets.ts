@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { lockGrant, memberAllocation, requireRoom, saveAllocation, suspended, type Transaction } from './allocations'
 import { bytes, reject } from './console'
 
-const { bucket, bucketMember: member, user, storageAllocation: allocation } = schema
+const { bucket, bucketMember: member, user, storageAllocation: allocation, accessKey } = schema
 type Role = typeof member.$inferSelect.role
 
 export const bucketFields = z.strictObject({
@@ -23,6 +23,11 @@ export function listBuckets(userId: string) {
 		const buckets = await tx.select({
 			...getTableColumns(bucket),
 			role: sql<Role | 'owner'>`case when ${bucket.ownerId} = ${userId} then 'owner' else ${member.role} end`,
+			invalidKeyCount: sql<number>`(select count(*)::int from ${accessKey}
+				where ${accessKey.bucketId} = ${bucket.id}
+				and (${bucket.ownerId} = ${userId} or ${member.role} = 'manager' or ${accessKey.actorId} = ${userId})
+				and ${accessKey.reason} is distinct from 'Rotated'
+				and (${accessKey.revokedAt} is not null or ${accessKey.expiresAt} <= now()))`,
 		}).from(bucket).leftJoin(member, membership(userId))
 			.where(or(eq(bucket.ownerId, userId), isNotNull(member.userId))).orderBy(bucket.name)
 		return { userId, allocation: await memberAllocation(tx, userId), buckets }
@@ -116,6 +121,7 @@ export async function transfer(tx: Transaction, id: string, actor: string, email
 	await lockGrant(tx, target, 'buckets.create')
 	if (current) await requireRoom(tx, target, current.quotaBytes, 1)
 	else await recoverBudget(tx, id, target)
-	await tx.delete(member).where(and(eq(member.bucketId, id), eq(member.userId, target)))
+	// Promote first so deleting the redundant membership doesn't revoke the new owner's keys.
 	await tx.update(bucket).set({ ownerId: target }).where(eq(bucket.id, id))
+	await tx.delete(member).where(and(eq(member.bucketId, id), eq(member.userId, target)))
 }

@@ -1,28 +1,27 @@
 import { and, eq, gt, sql } from 'drizzle-orm'
 import { db, schema } from 'hub:db'
-import { authorize } from './access'
 import type { Transaction } from './allocations'
 import { reject } from './console'
 import { boundParent, provider } from './namespace'
-import { current, quotedEtag, type Scope } from './objects'
+import { authorizeScope, current, quotedEtag, type Scope } from './objects'
 
 const { object, objectRevision: revision } = schema
 
-function snapshot<T>({ bucketId, actorId }: Scope, operation: (tx: Transaction) => Promise<T>) {
+function snapshot<T>(scope: Scope, operation: (tx: Transaction) => Promise<T>) {
 	return db.transaction(async (tx) => {
-		await authorize(tx, bucketId, actorId, 'read')
+		await authorizeScope(tx, scope, 'read')
 		return operation(tx)
 	}, { isolationLevel: 'repeatable read', accessMode: 'read only' })
 }
 
-type Listing = { prefix?: string, after?: string, delimiter?: '/', limit?: number }
+type Listing = { prefix?: string, after?: string, delimiter?: string, limit?: number }
 
 export function listObjects(scope: Scope, { prefix = '', after = '', delimiter, limit = 1000 }: Listing) {
 	return snapshot(scope, async (tx) => {
 		// Fold before applying the cursor and limit: all descendants occupy one page slot.
 		const offset = sql`length(${prefix}::text)`
 		const folder = delimiter
-			? sql`left(${object.key}, ${offset} + nullif(strpos(substr(${object.key}, ${offset} + 1), '/'), 0))`
+			? sql`left(${object.key}, ${offset} + nullif(strpos(substr(${object.key}, ${offset} + 1), ${delimiter}), 0) + length(${delimiter}::text) - 1)`
 			: sql`null`
 		const entries = tx.select({
 			name: sql<string>`coalesce(${folder}, ${object.key}) collate "C"`.as('entry_name'),
@@ -60,9 +59,14 @@ function byteRange(header: string | null, size: number) {
 	return start <= end ? { start, end } : null
 }
 
-export async function readObject(config: Parameters<typeof boundParent>[0], scope: Scope, key: string, rangeHeader: string | null, signal: AbortSignal) {
+export async function headObject(scope: Scope, key: string) {
 	const row = await snapshot(scope, tx => current(tx, scope.bucketId, key))
 	if (!row) reject(404, 'Object not found')
+	return row
+}
+
+export async function readObject(config: Parameters<typeof boundParent>[0], scope: Scope, key: string, rangeHeader: string | null, signal: AbortSignal) {
+	const row = await headObject(scope, key)
 	const range = byteRange(rangeHeader, row.size)
 	if (range === null) return { body: null, contentRange: `bytes */${row.size}` }
 
