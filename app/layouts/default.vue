@@ -20,8 +20,9 @@ const groups = computed(() => [
 	{ id: 'pages', label: 'Go to', items: [...pages.value, { label: 'Account', icon: 'i-lucide-user', to: '/account' }] },
 	{ id: 'buckets', label: 'Open bucket', items: buckets.value },
 ])
-const title = computed(() => pages.value.find(item => item.to === route.path)?.label
-	?? (route.path === '/account' ? 'Account' : route.params.id ? 'Files' : 'Buckets'))
+// A bucket's pages show a breadcrumb instead; the page supplies its own heading.
+const title = computed(() => route.params.id ? undefined : pages.value.find(item => item.to === route.path)?.label
+	?? (route.path === '/account' ? 'Account' : 'Buckets'))
 watch(() => route.path, () => { open.value = false })
 const toast = useToast()
 const pending = ref(false)
@@ -84,6 +85,7 @@ async function logout() {
 		<UDashboardPanel>
 			<UDashboardNavbar class="navbar" :title="title" :ui="{ title: 'text-lg tracking-tight' }">
 				<template #leading><UDashboardSidebarCollapse /></template>
+				<template v-if="route.params.id" #trailing><BucketCrumbs /></template>
 				<template #right>
 					<UDashboardSearchButton collapsed variant="ghost" class="lg:hidden" aria-label="Quick search" />
 					<UColorModeButton size="lg" />

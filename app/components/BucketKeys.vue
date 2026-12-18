@@ -87,50 +87,60 @@ onScopeDispose(clear)
 </script>
 
 <template>
-	<div class="space-y-4 bg-muted/50 p-4 text-sm wrap-anywhere sm:p-5">
+	<section class="space-y-4 text-sm wrap-anywhere" aria-labelledby="keys-heading">
 		<p v-if="error" role="alert">Could not load access keys. <UButton label="Retry" variant="link" @click="load()" /></p>
 		<p v-else-if="!data" role="status">Loading access keys…</p>
 		<template v-else>
-			<div class="flex flex-wrap items-center justify-between gap-3">
+			<div class="flex flex-wrap items-end justify-between gap-3">
 				<div>
-					<h3 class="font-semibold text-highlighted">Access keys</h3>
+					<h2 id="keys-heading" class="font-semibold text-highlighted">Access keys</h2>
 					<p class="text-muted">{{ bucket.role === 'owner' || bucket.role === 'manager' ? 'All members’ keys' : 'Your keys' }} · {{ bucket.name }}</p>
 				</div>
 				<UButton v-if="data.configured" class="action" icon="i-lucide-plus" label="Create key" :disabled="pending" @click="start()" />
 			</div>
 			<p v-if="!data.configured" class="text-primary">Key issuance is unavailable. Ask an operator to configure S3 signing.</p>
 			<S3Settings :bucket="bucket.name" :endpoint="data.endpoint" :region="data.region" />
-			<p v-if="!data.keys.length" class="text-muted">No access keys yet.</p>
-			<article v-for="key in data.keys" :key="key.accessKeyId" class="space-y-3 border-b pb-4 last:border-0 last:pb-0">
-				<div class="flex flex-wrap items-center justify-between gap-2">
-					<h4 class="font-semibold text-highlighted"><bdi>{{ key.label }}</bdi></h4>
-					<span :class="key.reason ? 'font-medium text-primary' : 'text-muted'">{{ key.reason || 'Active' }}</span>
+			<div class="sheet @container">
+				<div class="key-row list-heading hidden py-2 @3xl:grid" aria-hidden="true">
+					<span>Key</span><span>Scope</span><span>Activity</span><span class="text-end">Actions</span>
 				</div>
-				<div class="grid gap-x-4 gap-y-1 sm:grid-cols-2">
-					<p>Key ID: <code class="select-all">{{ key.accessKeyId }}</code></p>
-					<p>Issued by: {{ key.userId === self ? 'You' : key.userId }}</p>
-					<p>Operations: {{ key.operations.join(', ') }}</p>
-					<p>Prefix: <code v-if="key.prefix" class="whitespace-pre-wrap select-all">{{ key.prefix }}</code><span v-else>Entire bucket</span></p>
-					<p>Last used: {{ keyDate(key.lastUsedAt) }}</p>
-					<p>Expires: {{ keyDate(key.expiresAt) }}</p>
-					<p v-if="key.revokedAt">Revoked: {{ keyDate(key.revokedAt) }}</p>
-				</div>
-				<p v-if="key.reason && key.reason !== 'Rotated'" class="text-muted">Create a replacement under your account, update the application’s credentials and reissue signed links.</p>
-				<div class="flex flex-wrap gap-2">
-					<UButton v-if="data.configured && key.reason && key.reason !== 'Rotated'" label="Create replacement" color="neutral" variant="outline" @click="start(key)" />
-					<template v-if="!key.reason">
-						<UButton v-if="data.configured" :label="key.userId === self ? 'Rotate' : 'Create similar key'" color="neutral" variant="outline" @click="start(key)" />
-						<StorageDialog
+				<p v-if="!data.keys.length" class="px-5 py-8 text-center text-muted">No access keys yet.</p>
+				<ul v-else aria-label="Access keys">
+					<li v-for="key in data.keys" :key="key.accessKeyId" class="key-row grid border-t py-3 first:border-t-0 @3xl:first:border-t" :class="{ 'opacity-70': key.reason === 'Rotated' }">
+						<div class="min-w-0 space-y-1">
+							<p class="flex flex-wrap items-center gap-2">
+								<bdi class="font-medium text-highlighted">{{ key.label }}</bdi>
+								<UBadge :label="key.reason || 'Active'" :color="key.reason && key.reason !== 'Rotated' ? 'error' : 'neutral'" variant="soft" />
+							</p>
+							<p class="font-mono text-xs text-muted"><span class="select-all">{{ key.accessKeyId }}</span> · {{ key.userId === self ? 'You' : key.userId }}</p>
+						</div>
+						<div class="min-w-0 space-y-1 text-xs">
+							<p>{{ key.operations.join(', ') }}</p>
+							<p class="text-muted"><code v-if="key.prefix" class="whitespace-pre-wrap select-all">{{ key.prefix }}</code><span v-else>Entire bucket</span></p>
+						</div>
+						<div class="min-w-0 space-y-1 text-xs text-muted">
+							<p>Last used: {{ keyDate(key.lastUsedAt) }}</p>
+							<p v-if="key.revokedAt">Revoked: {{ keyDate(key.revokedAt) }}</p>
+							<p v-else>Expires: {{ keyDate(key.expiresAt) }}</p>
+						</div>
+						<div class="flex flex-wrap gap-1 @3xl:justify-end">
+							<UButton v-if="data.configured && key.reason && key.reason !== 'Rotated'" label="Replace" color="neutral" variant="ghost" @click="start(key)" />
+							<template v-if="!key.reason">
+								<UButton v-if="data.configured" :label="key.userId === self ? 'Rotate' : 'Create similar'" color="neutral" variant="ghost" @click="start(key)" />
+								<StorageDialog
 							title="Revoke access key?" submit="Revoke key" success="Access key revoked"
 							:description="`${bucket.name} · ${key.label} (${key.accessKeyId}) · Last used: ${keyDate(key.lastUsedAt)}`"
 							:save="() => revoke(key.accessKeyId)" @saved="reload"
-						>
-							<template #trigger><UButton label="Revoke" variant="link" /></template>
-							<p>This key and its signed links will stop working permanently. To avoid downtime, create a new key and update clients first.</p>
-						</StorageDialog>
-					</template>
-				</div>
-			</article>
+								>
+									<template #trigger><UButton label="Revoke" color="error" variant="ghost" /></template>
+									<p>This key and its signed links will stop working permanently. To avoid downtime, create a new key and update clients first.</p>
+								</StorageDialog>
+							</template>
+						</div>
+						<p v-if="key.reason && key.reason !== 'Rotated'" class="col-span-full text-xs text-muted">Create a replacement under your account, update the application’s credentials and reissue signed links.</p>
+					</li>
+				</ul>
+			</div>
 			<UModal
 				:open="open" :title="credential ? 'Save your access key' : action" :description="`${bucket.name} · ${bucket.role}`"
 				:dismissible="!pending && !credential" :close="false" scrollable :ui="{ wrapper: 'min-w-0 wrap-anywhere' }" @update:open="clear"
@@ -167,5 +177,19 @@ onScopeDispose(clear)
 				</template>
 			</UModal>
 		</template>
-	</div>
+	</section>
 </template>
+
+<style scoped>
+.key-row {
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	align-items: center;
+	gap: .5rem 1rem;
+	padding-inline: clamp(1rem, 4cqw, 1.5rem);
+}
+.key-row > :first-child, .key-row > :nth-child(4) { grid-column: 1 / -1; }
+@container (min-width: 48rem) {
+	.key-row { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 11rem 13rem; }
+	.key-row > :first-child, .key-row > :nth-child(4) { grid-column: auto; }
+}
+</style>

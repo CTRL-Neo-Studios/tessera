@@ -9,7 +9,8 @@ const after = computed(() => query('after'))
 const selected = computed(() => query('file'))
 const draft = ref(search.value)
 watch([prefix, search], () => { draft.value = search.value })
-const panel = ref<'keys' | 'members'>()
+const uploading = useState('bucket-upload', () => false)
+onBeforeRouteLeave(() => { uploading.value = false })
 const inspector = useTemplateRef('inspector')
 const { data: directory, error: directoryError, refetch: loadDirectory } = useBucketDirectory()
 const rows = useTemplateRef('rows')
@@ -46,6 +47,19 @@ watch(() => detail.value?.key, (key, previous) => {
 	}
 }, { flush: 'post' })
 const manager = computed(() => bucket.value?.role === 'owner' || bucket.value?.role === 'manager')
+const tabs = computed(() => [
+	{ label: 'Files', icon: 'i-lucide-folder', value: 'files' },
+	...(manager.value ? [{ label: 'Sharing', icon: 'i-lucide-users', value: 'sharing' }] : []),
+	{
+		label: 'Access keys', icon: 'i-lucide-key-round', value: 'keys',
+		badge: bucket.value?.invalidKeyCount ? { label: `${bucket.value.invalidKeyCount} invalid`, color: 'error' as const, variant: 'soft' as const } : undefined,
+	},
+])
+// The tab lives in the URL so the breadcrumb's quick actions and links can open it.
+const tab = computed({
+	get: () => tabs.value.some(item => item.value === query('tab')) ? query('tab') : 'files',
+	set: value => navigateTo({ path: route.path, query: { ...route.query, file: undefined, tab: value === 'files' ? undefined : value } }, { replace: true }),
+})
 const count = computed(() => page.value ? page.value.objects.length + page.value.prefixes.length : 0)
 const crumbs = computed(() => {
 	let path = prefix.value
@@ -78,12 +92,11 @@ function recheck() {
 }
 useEventListener('pageshow', event => { if (event.persisted) recheck() })
 useIntervalFn(recheck, 60_000)
-watch(() => bucket.value?.role, () => { panel.value = undefined })
 </script>
 
 <template>
 	<main class="relative flex min-h-0 flex-1 bg-(--canvas) text-sm tabular-nums">
-		<div class="flex min-w-0 flex-1 flex-col overflow-auto pt-(--ui-header-height)" :class="{ 'max-xl:invisible': detail }">
+		<div class="flex min-w-0 flex-1 flex-col overflow-auto pt-(--ui-header-height)" :class="{ 'max-xl:invisible': tab === 'files' && detail }">
 			<p v-if="error" role="alert" class="p-5">
 				<UButton to="/buckets" icon="i-lucide-arrow-left" label="Buckets" color="neutral" variant="link" />
 				{{ [401, 403, 404].includes(error.statusCode ?? 0) ? 'This bucket is no longer available to you. Check your account or ask the owner for access.' : 'Could not load files. Check the prefix and your connection.' }}
@@ -92,77 +105,69 @@ watch(() => bucket.value?.role, () => { panel.value = undefined })
 			</p>
 			<p v-else-if="!bucket || !data" role="status" class="p-5">Loading files…</p>
 			<template v-else>
-				<header class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-					<div class="min-w-0">
-						<h2 ref="heading" tabindex="-1" class="flex items-center gap-2 wrap-anywhere">
-							<UButton to="/buckets" icon="i-lucide-arrow-left" aria-label="All buckets" color="neutral" variant="ghost" class="-ms-2 shrink-0" />{{ bucket.name }}
-						</h2>
+				<h1 ref="heading" tabindex="-1" class="sr-only">{{ bucket.name }}</h1>
+				<header class="mx-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b sm:mx-6">
+					<UTabs v-model="tab" :items="tabs" :content="false" variant="link" size="lg" class="-mb-px min-w-0" :ui="{ list: 'border-0 overflow-x-auto', trigger: 'shrink-0', label: 'overflow-visible' }" />
+					<div class="flex items-center gap-3 py-2">
 						<p class="text-xs text-muted wrap-anywhere">
 							<span class="text-highlighted" :title="storageSize(bucket.quotaBytes - bucket.usedBytes - bucket.reservedBytes)">{{ storageSize(bucket.quotaBytes - bucket.usedBytes - bucket.reservedBytes, 'compact') }}</span> free of {{ storageSize(bucket.quotaBytes) }} · {{ bucket.role }}
 						</p>
-					</div>
-					<div class="flex flex-wrap items-center gap-2 max-sm:[&>button:not(.action)_[data-slot=leadingIcon]]:hidden">
-						<UButton v-if="manager" label="Sharing" icon="i-lucide-users" color="neutral" variant="outline" :aria-expanded="panel === 'members'" @click="panel = panel === 'members' ? undefined : 'members'" />
-						<InvalidKeys v-if="bucket.invalidKeyCount" :count="bucket.invalidKeyCount" @review="panel = 'keys'" />
-						<UButton label="Access keys" icon="i-lucide-key-round" color="neutral" variant="outline" :aria-expanded="panel === 'keys'" @click="panel = panel === 'keys' ? undefined : 'keys'" />
-						<FileTransfer v-if="bucket.role !== 'viewer'" :bucket-id="id" :prefix="prefix" @changed="refresh()" />
+						<FileTransfer v-if="bucket.role !== 'viewer'" v-model:open="uploading" :bucket-id="id" :prefix="prefix" @changed="refresh()" />
 					</div>
 				</header>
-				<UModal :open="!!panel" :title="bucket.name" :ui="{ content: 'max-w-3xl', wrapper: 'min-w-0 wrap-anywhere' }" @update:open="panel = undefined">
-					<template #body>
-						<BucketKeys v-if="panel === 'keys'" :bucket="bucket" :self="data.self" @saved="refresh()" />
-						<BucketMembers v-else-if="panel === 'members' && manager" :bucket-id="id" :self="data.self" @saved="refresh()" />
-					</template>
-				</UModal>
-				<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
-					<nav aria-label="File location" class="flex min-w-0 flex-wrap items-center gap-2 font-mono text-sm wrap-anywhere">
-						<NuxtLink :to="location()" class="flex items-center gap-2 py-2 font-sans font-medium text-highlighted hover:underline"><UIcon name="i-lucide-folder-open" />Root</NuxtLink>
-						<span v-if="crumbs[0] && crumbs[0].path.indexOf('/') < crumbs[0].path.length - 1">…</span>
-						<template v-for="folder in crumbs" :key="folder.path">
-							<UIcon name="i-lucide-chevron-right" class="shrink-0 text-muted" />
-							<NuxtLink :to="location(folder.path)" class="min-w-0 py-2 whitespace-pre-wrap hover:underline" :title="folder.path">{{ folder.name }}</NuxtLink>
-						</template>
-					</nav>
-					<form role="search" class="flex w-full max-w-full items-center gap-2 sm:w-auto" @submit.prevent="navigateTo(location(prefix, draft))">
-						<UFormField label="Search by prefix" name="q" class="min-w-0 grow" :ui="{ label: 'sr-only' }">
-							<UInput v-model="draft" type="search" placeholder="Starts with…" size="lg" class="w-full" />
-						</UFormField>
-						<UButton type="submit" label="Search" color="neutral" variant="outline" size="lg" />
-						<UButton icon="i-lucide-refresh-cw" aria-label="Refresh files" color="neutral" variant="ghost" size="lg" :disabled="status === 'pending'" @click="refresh()" />
-					</form>
-				</div>
-				<p v-if="search" class="mb-3 px-4 wrap-anywhere sm:px-6">Keys starting with <code class="whitespace-pre-wrap">{{ prefix + search }}</code> <UButton :to="location(prefix)" variant="link" label="Clear search" /></p>
-				<p v-if="!page" role="status" class="p-4">Loading files…</p>
-				<section v-else :key="request" ref="rows" aria-label="Bucket contents" :aria-busy="status === 'pending'" class="sheet @container mx-4 min-h-44 flex-1 overflow-auto sm:mx-6">
-					<div class="file-row caption sticky top-0 z-10 bg-muted py-2" aria-hidden="true">
-						<span>Name</span><span class="hidden @lg:block">Modified · UTC</span><span class="text-end">Size</span>
+				<BucketMembers v-if="tab === 'sharing'" :bucket-id="id" :self="data.self" class="mx-4 py-5 sm:mx-6" @saved="refresh()" />
+				<BucketKeys v-else-if="tab === 'keys'" :bucket="bucket" :self="data.self" class="mx-4 py-5 sm:mx-6" @saved="refresh()" />
+				<template v-else>
+					<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
+						<nav aria-label="File location" class="flex min-w-0 flex-wrap items-center gap-2 font-mono text-sm wrap-anywhere">
+							<NuxtLink :to="location()" class="flex items-center gap-2 py-2 font-sans font-medium text-highlighted hover:underline"><UIcon name="i-lucide-folder-open" />Root</NuxtLink>
+							<span v-if="crumbs[0] && crumbs[0].path.indexOf('/') < crumbs[0].path.length - 1">…</span>
+							<template v-for="folder in crumbs" :key="folder.path">
+								<UIcon name="i-lucide-chevron-right" class="shrink-0 text-muted" />
+								<NuxtLink :to="location(folder.path)" class="min-w-0 py-2 whitespace-pre-wrap hover:underline" :title="folder.path">{{ folder.name }}</NuxtLink>
+							</template>
+						</nav>
+						<form role="search" class="flex w-full max-w-full items-center gap-2 sm:w-auto" @submit.prevent="navigateTo(location(prefix, draft))">
+							<UFormField label="Search by prefix" name="q" class="min-w-0 grow" :ui="{ label: 'sr-only' }">
+								<UInput v-model="draft" type="search" placeholder="Starts with…" size="lg" class="w-full" />
+							</UFormField>
+							<UButton type="submit" label="Search" color="neutral" variant="outline" size="lg" />
+							<UButton icon="i-lucide-refresh-cw" aria-label="Refresh files" color="neutral" variant="ghost" size="lg" :disabled="status === 'pending'" @click="refresh()" />
+						</form>
 					</div>
-					<NuxtLink v-for="folder in page.prefixes" :key="folder" :to="location(folder)" class="file-row entry" :title="folder">
-						<span class="flex min-w-0 items-center gap-3"><UIcon name="i-lucide-folder" class="size-5 shrink-0" /><bdi class="wrap-anywhere whitespace-pre-wrap">{{ folder.slice(prefix.length) }}</bdi></span>
-						<UIcon name="i-lucide-chevron-right" class="col-end-[-1] justify-self-end text-muted" />
-					</NuxtLink>
-					<div v-for="file in page.objects" :key="file.key">
-						<button type="button" class="file-row entry" :aria-expanded="selected === file.key" :title="file.key" @click="selected === file.key ? closeFile() : select(file.key)">
-							<span class="flex min-w-0 items-center gap-3">
-								<UIcon :name="selected === file.key ? 'i-lucide-check' : 'i-lucide-file'" class="size-5 shrink-0" />
-								<bdi class="wrap-anywhere whitespace-pre-wrap">{{ file.key.slice(prefix.length) || file.key }}</bdi>
-							</span>
-							<time :datetime="file.createdAt" class="hidden font-mono text-xs text-muted @lg:block">{{ file.createdAt.slice(0, 16).replace('T', ' ') }}</time>
-							<span class="text-end font-mono text-xs wrap-anywhere" :title="storageSize(file.size)">{{ storageSize(file.size, 'compact') }}</span>
-						</button>
-					</div>
-					<p v-if="!count" class="py-10 text-center text-sm text-muted">{{ after ? 'No more entries.' : search ? 'No matching keys.' : bucket.role === 'viewer' ? 'No files here.' : 'No files here. Upload a file to get started.' }}</p>
-				</section>
-				<footer v-if="page" class="flex flex-wrap items-center gap-3 px-4 py-3 text-sm text-muted sm:px-6">
-					<p role="status" class="me-auto">{{ status === 'pending' ? 'Refreshing…' : `${count} ${count === 1 ? 'entry' : 'entries'} shown` }}</p>
-					<UButton v-if="after" :to="location(prefix, search)" label="First page" color="neutral" variant="link" />
-					<UButton v-if="page.next" :to="location(prefix, search, page.next)" label="Next page" trailing-icon="i-lucide-arrow-right" color="neutral" variant="outline" />
-				</footer>
+					<p v-if="search" class="mb-3 px-4 wrap-anywhere sm:px-6">Keys starting with <code class="whitespace-pre-wrap">{{ prefix + search }}</code> <UButton :to="location(prefix)" variant="link" label="Clear search" /></p>
+					<p v-if="!page" role="status" class="p-4">Loading files…</p>
+					<section v-else :key="request" ref="rows" aria-label="Bucket contents" :aria-busy="status === 'pending'" class="sheet @container mx-4 min-h-44 flex-1 overflow-auto sm:mx-6">
+						<div class="file-row caption sticky top-0 z-10 bg-muted py-2" aria-hidden="true">
+							<span>Name</span><span class="hidden @lg:block">Modified · UTC</span><span class="text-end">Size</span>
+						</div>
+						<NuxtLink v-for="folder in page.prefixes" :key="folder" :to="location(folder)" class="file-row entry" :title="folder">
+							<span class="flex min-w-0 items-center gap-3"><UIcon name="i-lucide-folder" class="size-5 shrink-0" /><bdi class="wrap-anywhere whitespace-pre-wrap">{{ folder.slice(prefix.length) }}</bdi></span>
+							<UIcon name="i-lucide-chevron-right" class="col-end-[-1] justify-self-end text-muted" />
+						</NuxtLink>
+						<div v-for="file in page.objects" :key="file.key">
+							<button type="button" class="file-row entry" :aria-expanded="selected === file.key" :title="file.key" @click="selected === file.key ? closeFile() : select(file.key)">
+								<span class="flex min-w-0 items-center gap-3">
+									<UIcon :name="selected === file.key ? 'i-lucide-check' : 'i-lucide-file'" class="size-5 shrink-0" />
+									<bdi class="wrap-anywhere whitespace-pre-wrap">{{ file.key.slice(prefix.length) || file.key }}</bdi>
+								</span>
+								<time :datetime="file.createdAt" class="hidden font-mono text-xs text-muted @lg:block">{{ file.createdAt.slice(0, 16).replace('T', ' ') }}</time>
+								<span class="text-end font-mono text-xs wrap-anywhere" :title="storageSize(file.size)">{{ storageSize(file.size, 'compact') }}</span>
+							</button>
+						</div>
+						<p v-if="!count" class="py-10 text-center text-sm text-muted">{{ after ? 'No more entries.' : search ? 'No matching keys.' : bucket.role === 'viewer' ? 'No files here.' : 'No files here. Upload a file to get started.' }}</p>
+					</section>
+					<footer v-if="page" class="flex flex-wrap items-center gap-3 px-4 py-3 text-sm text-muted sm:px-6">
+						<p role="status" class="me-auto">{{ status === 'pending' ? 'Refreshing…' : `${count} ${count === 1 ? 'entry' : 'entries'} shown` }}</p>
+						<UButton v-if="after" :to="location(prefix, search)" label="First page" color="neutral" variant="link" />
+						<UButton v-if="page.next" :to="location(prefix, search, page.next)" label="Next page" trailing-icon="i-lucide-arrow-right" color="neutral" variant="outline" />
+					</footer>
+				</template>
 			</template>
 		</div>
-		<aside v-if="detail && data && !error" ref="inspector" tabindex="-1" aria-label="Selected file" class="absolute inset-0 overflow-auto bg-(--canvas) pt-(--ui-header-height) outline-none xl:static xl:w-[23rem] xl:bg-default xl:pt-0" @keydown.esc="closeFile">
+		<aside v-if="tab === 'files' && detail && data && !error" ref="inspector" tabindex="-1" aria-label="Selected file" class="absolute inset-0 overflow-auto bg-(--canvas) pt-(--ui-header-height) outline-none xl:static xl:w-[23rem] xl:bg-default xl:pt-0" @keydown.esc="closeFile">
 			<FileDetails :key="detail.key + ':' + detail.etag" :bucket-id="id" :file="detail" :can-delete="manager" @close="closeFile" @changed="changed">
-				<FileShare :bucket-id="id" :self="data.self" :file="detail" @keys="panel = 'keys'" @changed="refresh()" />
+				<FileShare :bucket-id="id" :self="data.self" :file="detail" @keys="tab = 'keys'" @changed="refresh()" />
 			</FileDetails>
 		</aside>
 	</main>

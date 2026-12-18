@@ -2,7 +2,7 @@
 const props = defineProps<{ bucketId: string, prefix: string }>()
 const emit = defineEmits<{ changed: [] }>()
 const toast = useToast()
-const open = ref(false)
+const open = defineModel<boolean>('open', { default: false })
 const file = shallowRef<File | null>()
 const key = ref('')
 const conflict = ref(false)

@@ -62,77 +62,71 @@ function remove(id: string) {
 					</div>
 				</div>
 				<template v-else>
-				<p class="mt-3 text-muted">Only buckets you own count against your budget.</p>
-				<div class="sheet mt-3">
-				<div class="bucket-row list-heading hidden @4xl:grid" aria-hidden="true">
-					<span>Bucket name</span><span>Role</span><span>Storage used / quota</span><span class="text-end">Actions</span>
-				</div>
-				<div v-if="!buckets?.length" class="flex flex-wrap items-center gap-3 border-t px-5 py-8 text-muted" role="status">
-					<h3 class="font-semibold text-highlighted">No matching buckets</h3>
-					<UButton label="Clear filter" variant="link" @click="filter = ''" />
-				</div>
-				<section
-					v-for="(bucket, i) in buckets" :key="bucket.id" class="row border-t first:border-t-0" :style="{ '--i': i }"
-					:class="{ 'bg-muted/50': expanded === bucket.id || expanded === `keys:${bucket.id}`, hot: hot === bucket.id }"
-					@pointerenter="hot = bucket.id" @pointerleave="hot = ''" @focusin="hot = bucket.id" @focusout="hot = ''"
-				>
-					<div class="bucket-row grid">
-						<NuxtLink :to="`/files/${bucket.id}`" class="name flex min-w-0 items-center gap-3 font-medium text-highlighted">
-							<i class="chip" /><bdi class="wrap-anywhere">{{ bucket.name }}</bdi>
-						</NuxtLink>
-						<!-- stacked layout: the warning rides beside the role so the actions keep to one line -->
-						<span class="flex items-center gap-2">
-							<span v-if="bucket.invalidKeyCount" class="@4xl:hidden"><InvalidKeys :count="bucket.invalidKeyCount" @review="expanded = `keys:${bucket.id}`" /></span>
-							<span class="caption">{{ bucket.role }}</span>
-						</span>
-						<div class="min-w-0 space-y-1.5 wrap-anywhere">
-							<p class="font-mono text-[.8rem]" :title="storageSize(bucket.usedBytes)">{{ storageSize(bucket.usedBytes, 'compact') }} / {{ storageSize(bucket.quotaBytes) }}</p>
-							<TileMeter :size="bucket.quotaBytes" :used="bucket.usedBytes" :reserved="bucket.reservedBytes" label="Used and reserved storage" class="text-highlighted" />
-							<p class="text-xs text-muted" :title="storageSize(bucket.quotaBytes - bucket.usedBytes - bucket.reservedBytes)"><template v-if="bucket.reservedBytes">{{ storageSize(bucket.reservedBytes) }} reserved · </template>{{ storageSize(bucket.quotaBytes - bucket.usedBytes - bucket.reservedBytes, 'compact') }} free</p>
+					<p class="mt-3 text-muted">Only buckets you own count against your budget.</p>
+					<div class="sheet mt-3">
+						<div class="bucket-row list-heading hidden @4xl:grid" aria-hidden="true">
+							<span>Bucket name</span><span>Role</span><span>Storage used / quota</span><span class="text-end">Actions</span>
 						</div>
-						<div class="flex flex-wrap items-center gap-1 @4xl:justify-end">
-							<span v-if="bucket.invalidKeyCount" class="hidden @4xl:inline-flex"><InvalidKeys :count="bucket.invalidKeyCount" @review="expanded = `keys:${bucket.id}`" /></span>
-							<UButton :to="`/files/${bucket.id}`" label="Files" icon="i-lucide-folder" color="neutral" variant="ghost" />
-							<UButton
-								label="Access keys" icon="i-lucide-key-round" color="neutral" variant="ghost"
-								:aria-expanded="expanded === `keys:${bucket.id}`" @click="expanded = expanded === `keys:${bucket.id}` ? '' : `keys:${bucket.id}`"
-							/>
-							<UButton
-								v-if="bucket.role === 'owner' || bucket.role === 'manager'"
-								color="neutral" variant="ghost" :label="bucket.role === 'owner' ? 'Manage' : 'Sharing'"
+						<div v-if="!buckets?.length" class="flex flex-wrap items-center gap-3 border-t px-5 py-8 text-muted" role="status">
+							<h3 class="font-semibold text-highlighted">No matching buckets</h3>
+							<UButton label="Clear filter" variant="link" @click="filter = ''" />
+						</div>
+						<section
+					v-for="(bucket, i) in buckets" :key="bucket.id" class="row border-t first:border-t-0" :style="{ '--i': i }"
+					:class="{ 'bg-muted/50': expanded === bucket.id, hot: hot === bucket.id }"
+					@pointerenter="hot = bucket.id" @pointerleave="hot = ''" @focusin="hot = bucket.id" @focusout="hot = ''"
+						>
+							<div class="bucket-row grid">
+								<NuxtLink :to="`/files/${bucket.id}`" class="name flex min-w-0 items-center gap-3 font-medium text-highlighted">
+									<i class="chip" /><bdi class="wrap-anywhere">{{ bucket.name }}</bdi>
+								</NuxtLink>
+								<!-- stacked layout: the warning rides beside the role so the actions keep to one line -->
+								<span class="flex items-center gap-2">
+									<span v-if="bucket.invalidKeyCount" class="@4xl:hidden"><InvalidKeys :count="bucket.invalidKeyCount" @review="navigateTo(`/files/${bucket.id}?tab=keys`)" /></span>
+									<span class="caption">{{ bucket.role }}</span>
+								</span>
+								<div class="min-w-0 space-y-1.5 wrap-anywhere">
+									<p class="font-mono text-[.8rem]" :title="storageSize(bucket.usedBytes)">{{ storageSize(bucket.usedBytes, 'compact') }} / {{ storageSize(bucket.quotaBytes) }}</p>
+									<TileMeter :size="bucket.quotaBytes" :used="bucket.usedBytes" :reserved="bucket.reservedBytes" label="Used and reserved storage" class="text-highlighted" />
+									<p class="text-xs text-muted" :title="storageSize(bucket.quotaBytes - bucket.usedBytes - bucket.reservedBytes)"><template v-if="bucket.reservedBytes">{{ storageSize(bucket.reservedBytes) }} reserved · </template>{{ storageSize(bucket.quotaBytes - bucket.usedBytes - bucket.reservedBytes, 'compact') }} free</p>
+								</div>
+								<div class="flex flex-wrap items-center gap-1 @4xl:justify-end">
+									<span v-if="bucket.invalidKeyCount" class="hidden @4xl:inline-flex"><InvalidKeys :count="bucket.invalidKeyCount" @review="navigateTo(`/files/${bucket.id}?tab=keys`)" /></span>
+									<UButton :to="`/files/${bucket.id}`" label="Files" icon="i-lucide-folder" color="neutral" variant="ghost" />
+									<UButton :to="`/files/${bucket.id}?tab=keys`" label="Access keys" icon="i-lucide-key-round" color="neutral" variant="ghost" />
+									<UButton v-if="bucket.role === 'manager'" :to="`/files/${bucket.id}?tab=sharing`" label="Sharing" icon="i-lucide-users" color="neutral" variant="ghost" />
+									<UButton
+								v-else-if="bucket.role === 'owner'" color="neutral" variant="ghost" label="Manage"
 								:aria-expanded="expanded === bucket.id" :trailing-icon="expanded === bucket.id ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
 								@click="expanded = expanded === bucket.id ? '' : bucket.id"
-							/>
-							<p v-else class="text-muted">{{ bucket.role === 'viewer' ? 'Read only' : 'Read and write' }}</p>
-						</div>
-					</div>
-					<BucketKeys v-if="expanded === `keys:${bucket.id}`" :bucket="bucket" :self="data.userId" @saved="refresh()" />
-					<div v-if="expanded === bucket.id && (bucket.role === 'owner' || bucket.role === 'manager')" class="grid gap-6 bg-muted p-5 sm:grid-cols-[1fr_2fr]">
-						<div v-if="bucket.role === 'owner'" class="flex flex-wrap items-start gap-3 sm:flex-col">
-							<BucketSettings :bucket="bucket" :available="available" @saved="refresh()" />
-							<StorageDialog
+									/>
+									<p v-else class="text-muted">{{ bucket.role === 'viewer' ? 'Read only' : 'Read and write' }}</p>
+								</div>
+							</div>
+							<div v-if="expanded === bucket.id && bucket.role === 'owner'" class="flex flex-wrap items-start gap-3 bg-muted p-5">
+								<BucketSettings :bucket="bucket" :available="available" @saved="refresh()" />
+								<StorageDialog
 							title="Transfer ownership?" submit="Transfer ownership" success="Ownership transferred"
 							:description="`You will lose all access to ${bucket.name} immediately. You cannot undo this.`"
 							:key-impact="{ bucketId: bucket.id, userId: data.userId }" :save="() => transfer(bucket.id)" @open="recipient = ''" @saved="refresh()"
-							>
-								<template #trigger><UButton label="Transfer ownership" color="neutral" variant="outline" /></template>
-								<UFormField label="New owner email" name="email" :help="`Choose a verified member who can create buckets and has a free slot and ${storageSize(bucket.quotaBytes)} available.`">
-									<UInput v-model.trim="recipient" type="email" required class="w-full" size="lg" />
-								</UFormField>
-								<UCheckbox required label="I understand I will lose access." />
-							</StorageDialog>
-							<StorageDialog
+								>
+									<template #trigger><UButton label="Transfer ownership" color="neutral" variant="outline" /></template>
+									<UFormField label="New owner email" name="email" :help="`Choose a verified member who can create buckets and has a free slot and ${storageSize(bucket.quotaBytes)} available.`">
+										<UInput v-model.trim="recipient" type="email" required class="w-full" size="lg" />
+									</UFormField>
+									<UCheckbox required label="I understand I will lose access." />
+								</StorageDialog>
+								<StorageDialog
 							title="Delete bucket?" submit="Delete bucket" success="Bucket deleted"
 							:description="`Permanently delete ${bucket.name} for everyone? Only empty buckets can be deleted. This cannot be undone.`"
 							:key-impact="{ bucketId: bucket.id }" :save="() => remove(bucket.id)" @saved="refresh()"
-							>
-								<template #trigger><UButton label="Delete bucket" variant="link" :disabled="!!(bucket.objectCount || bucket.usedBytes || bucket.reservedBytes)" /></template>
-							</StorageDialog>
-						</div>
-						<BucketMembers :bucket-id="bucket.id" :self="data.userId" class="min-w-0 sm:col-start-2" @saved="refresh()" />
+								>
+									<template #trigger><UButton label="Delete bucket" variant="link" :disabled="!!(bucket.objectCount || bucket.usedBytes || bucket.reservedBytes)" /></template>
+								</StorageDialog>
+								<UButton :to="`/files/${bucket.id}?tab=sharing`" label="Sharing" icon="i-lucide-users" color="neutral" variant="outline" class="ms-auto" />
+							</div>
+						</section>
 					</div>
-				</section>
-				</div>
 				</template>
 			</section>
 		</template>

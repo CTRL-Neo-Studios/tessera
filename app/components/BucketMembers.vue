@@ -32,41 +32,17 @@ function remove(userId: string) {
 </script>
 
 <template>
-	<div class="space-y-4 text-sm">
-		<h3 class="font-semibold text-highlighted">Sharing</h3>
-		<p>Viewers can list and read files. Contributors can also write. Managers can also delete files and manage members.</p>
-		<p v-if="error" role="alert">Could not load members. <UButton label="Retry" variant="link" @click="load()" /></p>
-		<p v-else-if="isLoading" role="status">Loading members…</p>
-		<template v-else-if="members">
-			<p v-if="!members.length" class="text-muted">Only you have access.</p>
-			<div v-for="member in members" :key="member.userId" class="flex flex-wrap items-center gap-3 border-t pt-4">
-				<div class="me-auto min-w-0 wrap-anywhere">
-					<p>{{ member.email }} <span v-if="member.userId === self" class="caption">You</span></p>
-					<p class="text-muted capitalize">{{ member.role }}{{ member.suspended ? ' · Suspended' : '' }}</p>
-				</div>
-				<template v-if="member.userId !== self">
-					<StorageDialog
-						v-if="!member.suspended" title="Edit role" :description="member.email" submit="Save role" success="Role saved"
-						:key-impact="demotion(member)" :save="() => share(member.email)" @open="role = member.role" @saved="saved"
-					>
-						<template #trigger><UButton label="Edit role" color="neutral" variant="outline" /></template>
-						<UFormField label="Role" name="role">
-							<USelect v-model="role" :items="roles" class="w-full" size="lg" />
-						</UFormField>
-					</StorageDialog>
-					<StorageDialog
-						title="Remove member?" :description="`${member.email} will lose access to this bucket immediately.`" submit="Remove member" success="Member removed"
-						:key-impact="{ bucketId, userId: member.userId }" :save="() => remove(member.userId)" @saved="saved"
-					>
-						<template #trigger><UButton label="Remove" color="neutral" variant="outline" /></template>
-					</StorageDialog>
-				</template>
+	<section class="space-y-4 text-sm" aria-labelledby="sharing-heading">
+		<div class="flex flex-wrap items-end justify-between gap-3">
+			<div class="max-w-prose">
+				<h2 id="sharing-heading" class="font-semibold text-highlighted">Sharing</h2>
+				<p class="text-muted">Viewers can list and read files. Contributors can also write. Managers can also delete files and manage members.</p>
 			</div>
 			<StorageDialog
-				title="Add member" description="Enter a verified account email. If this person already has access, this replaces their role." submit="Save access" success="Access saved"
+				v-if="members" title="Add member" description="Enter a verified account email. If this person already has access, this replaces their role." submit="Save access" success="Access saved"
 				:key-impact="demotion(existing)" :save="() => share(email)" @open="email = ''; role = 'viewer'" @saved="saved"
 			>
-				<template #trigger><UButton label="Add member" icon="i-lucide-user-plus" color="neutral" variant="outline" /></template>
+				<template #trigger><UButton class="action" label="Add member" icon="i-lucide-user-plus" /></template>
 				<UFormField label="Member email" name="email">
 					<UInput v-model.trim="email" type="email" required class="w-full" size="lg" />
 				</UFormField>
@@ -74,6 +50,56 @@ function remove(userId: string) {
 					<USelect v-model="role" :items="roles" class="w-full" size="lg" />
 				</UFormField>
 			</StorageDialog>
-		</template>
-	</div>
+		</div>
+		<p v-if="error" role="alert">Could not load members. <UButton label="Retry" variant="link" @click="load()" /></p>
+		<p v-else-if="isLoading" role="status">Loading members…</p>
+		<div v-else-if="members" class="sheet @container">
+			<div class="member-row list-heading hidden py-2 @xl:grid" aria-hidden="true">
+				<span>Member</span><span>Role</span><span class="text-end">Actions</span>
+			</div>
+			<p v-if="!members.length" class="px-5 py-8 text-center text-muted">Only you have access. Add a member to share this bucket.</p>
+			<ul v-else aria-label="Members">
+				<li v-for="member in members" :key="member.userId" class="member-row grid border-t py-3 first:border-t-0 @xl:first:border-t">
+					<p class="min-w-0 font-medium text-highlighted wrap-anywhere">{{ member.email }} <span v-if="member.userId === self" class="caption">You</span></p>
+					<p class="flex flex-wrap items-center gap-2">
+						<UBadge :label="member.role" color="neutral" variant="outline" class="capitalize" />
+						<UBadge v-if="member.suspended" label="Suspended" color="error" variant="soft" />
+					</p>
+					<div class="flex flex-wrap gap-1 @xl:justify-end">
+						<template v-if="member.userId !== self">
+							<StorageDialog
+						v-if="!member.suspended" title="Edit role" :description="member.email" submit="Save role" success="Role saved"
+						:key-impact="demotion(member)" :save="() => share(member.email)" @open="role = member.role" @saved="saved"
+							>
+								<template #trigger><UButton label="Edit role" color="neutral" variant="ghost" /></template>
+								<UFormField label="Role" name="role">
+									<USelect v-model="role" :items="roles" class="w-full" size="lg" />
+								</UFormField>
+							</StorageDialog>
+							<StorageDialog
+						title="Remove member?" :description="`${member.email} will lose access to this bucket immediately.`" submit="Remove member" success="Member removed"
+						:key-impact="{ bucketId, userId: member.userId }" :save="() => remove(member.userId)" @saved="saved"
+							>
+								<template #trigger><UButton label="Remove" color="error" variant="ghost" /></template>
+							</StorageDialog>
+						</template>
+					</div>
+				</li>
+			</ul>
+		</div>
+	</section>
 </template>
+
+<style scoped>
+.member-row {
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: .5rem .75rem;
+	padding-inline: clamp(1rem, 4cqw, 1.5rem);
+}
+.member-row > :last-child { grid-column: 1 / -1; }
+@container (min-width: 36rem) {
+	.member-row { grid-template-columns: minmax(0, 1fr) 9rem 13rem; }
+	.member-row > :last-child { grid-column: auto; }
+}
+</style>
