@@ -12,6 +12,8 @@ const permissions = '/api/isometry/user-permissions'
 test('editing a displayed quota preserves every byte', () => {
 	assert.equal(storageBytes('1.5 GB'), 1_500_000_000)
 	assert.equal(storageBytes('0.000000000000001 PB'), 1)
+	assert.equal(storageSize(19_999_997_536, 'compact'), '≈20 GB')
+	assert.equal(storageSize(19_999_997_536), '19.999997536 GB')
 	for (const bytes of [0, 999, 1000, 1_000_000_001, Number.MAX_SAFE_INTEGER]) {
 		assert.equal(storageBytes(storageSize(bytes)), bytes)
 	}

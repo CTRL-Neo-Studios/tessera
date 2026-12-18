@@ -95,7 +95,7 @@ watch([mounted, download, type, () => props.file.size, () => props.file.etag], a
 </script>
 
 <template>
-	<section aria-label="File details" class="min-w-0 space-y-4 border-s-2 border-primary bg-muted p-4 text-sm sm:p-5" @keydown.esc.stop="emit('close')">
+	<section aria-label="File details" class="min-w-0 space-y-4 p-4 text-sm sm:p-5">
 		<div class="flex items-start justify-between gap-3">
 			<h3 class="min-w-0 font-mono font-medium wrap-anywhere whitespace-break-spaces text-highlighted"><bdi>{{ file.key }}</bdi></h3>
 			<UButton aria-label="Close file details" icon="i-lucide-x" color="neutral" variant="ghost" class="-mt-1.5 shrink-0" @click="emit('close')" />
@@ -111,7 +111,7 @@ watch([mounted, download, type, () => props.file.size, () => props.file.etag], a
 				<code class="block bg-muted p-3 wrap-anywhere whitespace-break-spaces"><bdi>{{ file.key }}</bdi></code>
 			</StorageDialog>
 		</div>
-		<div class="grid gap-5 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+		<div class="grid gap-5">
 			<div class="min-w-0 space-y-2">
 				<p class="caption">Preview</p>
 				<p v-if="message" role="status" class="text-muted">{{ message }}</p>

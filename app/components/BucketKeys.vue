@@ -87,7 +87,7 @@ onScopeDispose(clear)
 </script>
 
 <template>
-	<div class="mt-5 space-y-4 border-s-2 border-primary bg-muted p-4 text-sm wrap-anywhere sm:p-5">
+	<div class="space-y-4 border-s-2 border-primary bg-muted/50 p-4 text-sm wrap-anywhere sm:p-5">
 		<p v-if="error" role="alert">Could not load access keys. <UButton label="Retry" variant="link" @click="load()" /></p>
 		<p v-else-if="!data" role="status">Loading access keys…</p>
 		<template v-else>

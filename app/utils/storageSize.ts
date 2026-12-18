@@ -1,11 +1,14 @@
 const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
 
 // Move the decimal point as text so editing even the largest budget never rounds a byte.
-export function storageSize(bytes: number) {
+export function storageSize(bytes: number, display?: 'compact') {
 	const digits = String(bytes)
 	const unit = Math.floor((digits.length - 1) / 3)
 	const split = digits.length - unit * 3
 	const fraction = digits.slice(split).replace(/0+$/, '')
+	if (display === 'compact' && fraction.length > 2) {
+		return `≈${Number((bytes / 1000 ** unit).toFixed(2))} ${units[unit]}`
+	}
 	return `${digits.slice(0, split)}${fraction ? `.${fraction}` : ''} ${units[unit]}`
 }
 

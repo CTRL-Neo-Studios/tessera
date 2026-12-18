@@ -41,7 +41,7 @@ async function change(action: 'add' | 'remove' | 'revoke', id = '', token = '') 
 </script>
 
 <template>
-	<section class="grid gap-6 border-b py-8 sm:grid-cols-[1fr_2fr]">
+	<section class="settings-section">
 		<h2>Passkeys</h2>
 		<div class="min-w-0">
 			<p class="mb-4 text-sm text-muted">Sign in with your fingerprint, face, device PIN or security key.</p>
@@ -60,7 +60,7 @@ async function change(action: 'add' | 'remove' | 'revoke', id = '', token = '') 
 			</div>
 		</div>
 	</section>
-	<section class="grid gap-6 border-b py-8 sm:grid-cols-[1fr_2fr]">
+	<section class="settings-section">
 		<h2>Active sessions</h2>
 		<div class="divide-y text-sm">
 			<p v-if="listError" role="alert">Could not load sessions. <UButton variant="link" label="Retry" @click="loadSessions()" /></p>

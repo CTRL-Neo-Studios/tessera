@@ -18,15 +18,24 @@ async function setSuspended(userId: string, suspend: boolean) {
 </script>
 
 <template>
-	<section class="grid gap-6 border-b py-8 sm:grid-cols-[1fr_2fr]">
-		<h2>Instance members</h2>
-		<div class="min-w-0 divide-y text-sm">
+	<section class="sheet">
+		<header class="flex flex-wrap items-center justify-between gap-3 border-b p-4">
+			<h2>Instance members <span v-if="data" class="text-muted">({{ data.total }})</span></h2>
+			<UButton to="/allocations" label="Manage allocations" trailing-icon="i-lucide-arrow-right" color="neutral" variant="outline" />
+		</header>
+		<div class="min-w-0 divide-y px-4 text-sm">
 			<p v-if="status === 'pending'" role="status">Loading members…</p>
 			<p v-else-if="status === 'error'" role="alert">Could not load members. <UButton variant="link" label="Retry" @click="refresh()" /></p>
-			<div v-for="member in data?.users" :key="member.id" class="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
-				<div class="wrap-anywhere">
-					<p>{{ member.email }}</p>
-					<span class="text-muted">{{ member.banned ? 'Suspended' : member.emailVerified ? 'Verified' : 'Awaiting verification' }}</span>
+			<div v-for="member in data?.users" :key="member.id" class="flex items-center justify-between gap-3 py-3">
+				<div class="grid min-w-0 grow gap-1 wrap-anywhere sm:grid-cols-[1fr_12rem] sm:items-center">
+					<div>
+						<p class="font-medium text-highlighted">{{ member.name }}</p>
+						<p class="text-muted">{{ member.email }}</p>
+					</div>
+					<span class="flex items-center gap-1.5 text-muted">
+						<UIcon :name="member.banned ? 'i-lucide-ban' : member.emailVerified ? 'i-lucide-circle-check' : 'i-lucide-clock'" class="shrink-0" />
+						{{ member.banned ? 'Suspended' : member.emailVerified ? 'Verified' : 'Awaiting verification' }}
+					</span>
 				</div>
 				<span v-if="member.id === self" class="caption">You</span>
 				<StorageDialog
@@ -44,7 +53,7 @@ async function setSuspended(userId: string, suspend: boolean) {
 					<template #trigger><UButton color="neutral" variant="outline" label="Suspend" /></template>
 				</StorageDialog>
 			</div>
-			<UPagination v-if="data && data.total > limit" v-model:page="page" :items-per-page="limit" :total="data.total" class="pt-4" />
+			<UPagination v-if="data && data.total > limit" v-model:page="page" :items-per-page="limit" :total="data.total" class="overflow-x-auto py-4" />
 		</div>
 	</section>
 </template>

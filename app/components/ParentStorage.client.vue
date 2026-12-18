@@ -32,9 +32,9 @@ async function run(task: 'cleanup' | 'reconcile') {
 </script>
 
 <template>
-	<section class="grid gap-6 border-b py-8 sm:grid-cols-[1fr_2fr]">
-		<h2>Parent storage</h2>
-		<div class="min-w-0 space-y-3 text-sm">
+	<section class="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+		<div class="sheet space-y-4 p-5">
+			<h2 class="flex items-center gap-2"><UIcon name="i-lucide-hard-drive" /> Connection</h2>
 			<div v-if="health?.location" class="wrap-anywhere">
 				<p class="font-mono">{{ health.location.bucket }}/{{ health.location.prefix }}</p>
 				<p class="text-muted">{{ health.location.endpoint }} · {{ health.location.region }}</p>
@@ -42,7 +42,7 @@ async function run(task: 'cleanup' | 'reconcile') {
 			<p v-if="isLoading" role="status">Checking parent storage…</p>
 			<p v-else-if="error" role="alert">Storage check unavailable. Check your connection and operator access.</p>
 			<div v-else-if="health" :role="health.ok ? 'status' : 'alert'" class="wrap-anywhere">
-				<p :class="{ 'text-primary': !health.ok }">{{ health.message }}</p>
+				<p class="flex items-start gap-2"><UIcon :name="health.ok ? 'i-lucide-circle-check' : 'i-lucide-triangle-alert'" class="mt-0.5 size-4 shrink-0" />{{ health.message }}</p>
 				<time :datetime="health.checkedAt" class="text-xs text-muted">Checked {{ new Date(health.checkedAt).toLocaleString() }}</time>
 			</div>
 			<div class="flex flex-wrap items-center gap-3">
@@ -58,6 +58,15 @@ async function run(task: 'cleanup' | 'reconcile') {
 				>
 					<template #trigger><UButton label="Bind or verify" color="neutral" variant="outline" :disabled="isLoading" /></template>
 				</StorageDialog>
+			</div>
+			<p v-if="report" role="status" class="wrap-anywhere">{{ report }}</p>
+		</div>
+		<div class="sheet space-y-4 p-5">
+			<div class="flex flex-wrap items-center justify-between gap-3">
+				<h2>Maintenance</h2>
+				<UButton label="Refresh status" icon="i-lucide-refresh-cw" color="neutral" variant="ghost" :loading="refreshing" @click="refresh()" />
+			</div>
+			<div v-if="health?.location" class="flex flex-wrap gap-3">
 				<StorageDialog
 					title="Run storage cleanup?" submit="Run cleanup" success="Cleanup pass finished"
 					description="Release expired reservations and remove abandoned uploads and revisions retired at least seven days ago. This permanently removes eligible bytes."
@@ -72,11 +81,6 @@ async function run(task: 'cleanup' | 'reconcile') {
 				>
 					<template #trigger><UButton label="Run reconciliation" color="neutral" variant="outline" :disabled="isLoading" /></template>
 				</StorageDialog>
-			</div>
-			<p v-if="report" role="status" class="wrap-anywhere">{{ report }}</p>
-			<div class="flex items-center justify-between gap-3 border-t pt-4">
-				<h3>Maintenance</h3>
-				<UButton label="Refresh status" color="neutral" variant="outline" :loading="refreshing" @click="refresh()" />
 			</div>
 			<p v-if="statusError" role="alert">Could not load storage status. Check your connection and operator access.</p>
 			<p v-else-if="!status" role="status">Loading storage status…</p>

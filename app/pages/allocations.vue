@@ -6,6 +6,8 @@ const { data, error, refresh } = await useFetch('/api/v1/storage/allocations')
 if (error.value?.statusCode === 403) throw createError(error.value)
 
 const expanded = ref('')
+const filter = ref('')
+const members = computed(() => data.value?.members.filter(member => member.email.toLowerCase().includes(filter.value.toLowerCase())))
 const capacity = ref('')
 const budget = ref('')
 const limit = ref(0)
@@ -36,36 +38,38 @@ function recover(id: string) {
 </script>
 
 <template>
-	<main class="mx-auto max-w-5xl px-5 py-10 sm:px-8 sm:py-14">
-		<UButton to="/" class="-ms-2.5 mb-5" icon="i-lucide-arrow-left" label="Account" color="neutral" variant="link" />
+	<main class="workspace space-y-4">
 		<p v-if="error" role="alert">Could not load allocations. <UButton label="Retry" variant="link" @click="refresh()" /></p>
 		<template v-else-if="data">
-			<StorageSummary title="Allocations" :total="data.capacityBytes" :allocated="data.allocatedBytes" />
-			<section v-if="data.operator" class="grid gap-4 border-b py-6 sm:grid-cols-[1fr_2fr] sm:gap-6">
-				<h2>Instance capacity</h2>
-				<div class="space-y-4 text-sm">
-					<p>Set how much storage members can share between their budgets. Leave room on the parent for uploads, replacements and pending deletions.</p>
+			<StorageSummary title="Instance capacity" :total="data.capacityBytes" :allocated="data.allocatedBytes">
+				<template v-if="data.operator" #actions>
 					<StorageDialog
 						title="Set capacity" submit="Save capacity" success="Capacity saved"
 						:description="`Member budgets already account for ${storageSize(data.allocatedBytes)}. You can’t set capacity below this amount.`"
 						:save="setCapacity" @open="capacity = storageSize(data.capacityBytes)" @saved="refresh()"
 					>
 						<template #trigger><UButton class="action" label="Set capacity" size="lg" /></template>
+						<p>Leave room on the parent for uploads, replacements and pending deletions.</p>
 						<StorageAmount v-model="capacity" label="Distributable capacity" />
 					</StorageDialog>
+				</template>
+			</StorageSummary>
+			<section class="sheet @container">
+				<div class="flex flex-wrap items-center justify-between gap-3 p-4">
+					<h2>Member budgets</h2>
+					<UInput v-model.trim="filter" type="search" icon="i-lucide-search" placeholder="Filter by email" aria-label="Filter by email" />
 				</div>
-			</section>
-			<section class="grid gap-4 border-b py-8 sm:grid-cols-[1fr_2fr] sm:gap-6">
-				<h2>Member budgets</h2>
-				<div class="min-w-0 divide-y text-sm">
-					<p class="pb-5 text-muted">Creating a bucket requires permission, a storage budget and a free slot. You can’t change your own allocation or permissions.</p>
-					<article v-for="member in data.members" :key="member.userId" class="space-y-4 py-5 last:pb-0">
-						<div class="flex flex-wrap items-center justify-between gap-3">
-							<div class="min-w-0 space-y-1 wrap-anywhere">
-								<h3 class="font-semibold text-highlighted">{{ member.email }} <span v-if="member.suspended" class="caption">Suspended</span></h3>
-								<p>{{ storageSize(member.allocatedBytes) }} of {{ storageSize(member.budgetBytes) }} allocated · {{ member.bucketCount }} of {{ member.bucketLimit }} slots used</p>
-								<p class="text-muted">{{ member.canCreate ? 'Can create buckets' : 'Cannot create buckets' }}{{ member.canAllocate ? ' · Manages allocations' : '' }}</p>
-							</div>
+				<div class="min-w-0 divide-y">
+					<div class="budget-row list-heading hidden @3xl:grid" aria-hidden="true">
+						<span>Member</span><span>Allocated / budget</span><span>Slots used</span><span>Permissions</span>
+					</div>
+					<p v-if="!members?.length" class="p-5 text-muted">No matching members.</p>
+					<article v-for="member in members" :key="member.userId">
+						<div class="budget-row grid wrap-anywhere" :class="{ 'bg-muted': expanded === member.userId }">
+							<h3 class="font-medium text-highlighted">{{ member.email }} <span v-if="member.suspended" class="text-error">Suspended</span></h3>
+							<p>{{ storageSize(member.allocatedBytes) }} / {{ storageSize(member.budgetBytes) }}<span class="@3xl:sr-only"> allocated</span></p>
+							<p>{{ member.bucketCount }} / {{ member.bucketLimit }}<span class="@3xl:sr-only"> slots used</span></p>
+							<p class="text-muted">{{ member.canCreate ? 'Can create buckets' : 'Cannot create buckets' }}{{ member.canAllocate ? ' · Manages allocations' : '' }}</p>
 							<span v-if="member.userId === user?.id" class="caption">You</span>
 							<UButton
 								v-else color="neutral" variant="outline" label="Manage" :aria-expanded="expanded === member.userId"
@@ -104,7 +108,7 @@ function recover(id: string) {
 					</article>
 				</div>
 			</section>
-			<section v-if="data.operator && data.recovery.length" class="grid gap-4 border-b py-8 sm:grid-cols-[1fr_2fr] sm:gap-6">
+			<section v-if="data.operator && data.recovery.length" class="sheet grid gap-4 p-5 sm:grid-cols-[1fr_2fr] sm:gap-6">
 				<h2>Suspended owners</h2>
 				<div class="min-w-0 divide-y text-sm">
 					<div v-for="bucket in data.recovery" :key="bucket.id" class="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0">
@@ -129,3 +133,15 @@ function recover(id: string) {
 		</template>
 	</main>
 </template>
+
+<style scoped>
+.budget-row {
+	align-items: center;
+	justify-items: start;
+	gap: .35rem 1rem;
+	padding: .8rem 1rem;
+}
+@container (min-width: 48rem) {
+	.budget-row { grid-template-columns: minmax(0, 2fr) 1.3fr .8fr 1.4fr 6.5rem; }
+}
+</style>

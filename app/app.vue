@@ -10,7 +10,8 @@ useHead({
 <template>
 	<UApp>
 		<NuxtLoadingIndicator color="var(--ui-primary)" />
-		<LayoutHeader />
-		<NuxtPage />
+		<NuxtLayout>
+			<NuxtPage />
+		</NuxtLayout>
 	</UApp>
 </template>

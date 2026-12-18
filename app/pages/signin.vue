@@ -1,5 +1,5 @@
 <script setup lang="ts">
-definePageMeta({ auth: 'guest' })
+definePageMeta({ auth: 'guest', layout: false })
 
 const route = useRoute()
 const client = useAuthClient()
@@ -59,7 +59,7 @@ async function submit(action: keyof typeof labels | 'passkey') {
 				error.value = 'Session unavailable. Check that cookies are enabled and try again.'
 				return
 			}
-			await navigateTo('/', { replace: true })
+			await navigateTo('/buckets', { replace: true })
 			return
 		}
 		await navigateTo('/signin', { replace: true })
@@ -75,37 +75,50 @@ async function submit(action: keyof typeof labels | 'passkey') {
 </script>
 
 <template>
-	<main class="mx-auto flex min-h-[calc(100svh-4.1rem)] max-w-[27rem] flex-col justify-center px-5 py-10 sm:pb-24">
-		<div class="caption mb-3 flex items-center gap-3">
-			Account access <span aria-hidden="true" class="h-px grow bg-inverted opacity-25" />
+	<main class="grid min-h-svh grid-rows-[auto_1fr] bg-default lg:grid-cols-[minmax(0,1fr)_minmax(32rem,46%)]">
+		<header class="z-10 col-span-full flex items-center justify-between px-5 py-4 sm:px-8 lg:row-start-1 lg:py-6">
+			<TesseraLogo />
+			<UColorModeButton size="lg" />
+		</header>
+		<div class="layers hidden border-e bg-(--canvas) lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:grid lg:place-items-center">
+			<StorageLayers class="w-4/5 max-w-xl" />
 		</div>
-		<h1 class="mb-7">{{ labels[mode] }}</h1>
-		<p v-if="loadError" role="alert" class="mb-5 text-sm">Account options could not load. Reload to try again.</p>
-		<p v-if="notice" role="status" class="mb-5 border-s-2 border-primary ps-3 text-sm">{{ notice }}</p>
-		<form method="post" class="space-y-5" :aria-busy="!!pending" @submit.prevent="submit(mode)">
-			<UFormField v-if="mode === 'register'" label="Name" name="name">
-				<UInput v-model.trim="name" required autocomplete="name" maxlength="100" class="w-full" size="xl" />
-			</UFormField>
-			<UFormField v-if="mode !== 'reset'" label="Email" name="email">
-				<UInput v-model.trim="email" required type="email" autocomplete="username" class="w-full" size="xl" />
-			</UFormField>
-			<UFormField v-if="mode !== 'recover' && mode !== 'resend'" :label="mode === 'reset' ? 'New password' : 'Password'" name="password" :help="mode === 'login' ? undefined : 'Use 8 to 128 characters.'">
-				<template v-if="mode === 'login' && options?.mail" #hint>
-					<ULink exact-query to="/signin?action=recover" class="text-sm">Forgot password?</ULink>
-				</template>
-				<UInput v-model="password" required type="password" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" :minlength="mode === 'login' ? undefined : 8" maxlength="128" class="w-full" size="xl" />
-			</UFormField>
-			<p v-if="error" role="alert" class="text-sm text-primary">{{ error }}</p>
-			<UButton class="action" block size="xl" type="submit" :label="labels[mode]" trailing-icon="i-lucide-arrow-right" :loading="pending === mode" :disabled="!mounted || !!pending" />
-		</form>
-		<template v-if="mode === 'login'">
-			<UButton v-if="passkeys" block class="mt-3" color="neutral" variant="outline" icon="i-lucide-fingerprint" size="xl" label="Sign in with a passkey" :loading="pending === 'passkey'" :disabled="!!pending" @click="submit('passkey')" />
-			<div class="mt-6 flex flex-wrap justify-between gap-3 text-sm">
-				<ULink v-if="options?.registration" exact-query to="/signin?action=register">Create account</ULink>
-				<span v-else class="text-muted">Registration is closed.</span>
-				<ULink v-if="options?.mail" exact-query to="/signin?action=resend">Resend verification</ULink>
-			</div>
-		</template>
-		<ULink v-else exact-query to="/signin" class="mt-6 self-start text-sm">Back to sign in</ULink>
+		<section class="mx-auto w-full max-w-[27rem] self-center px-6 pt-8 pb-24 lg:col-start-2">
+			<h1 class="mb-7 text-3xl">{{ labels[mode] }}</h1>
+			<p v-if="loadError" role="alert" class="mb-5 text-sm">Account options could not load. Reload to try again.</p>
+			<p v-if="notice" role="status" class="mb-5 border-s-2 border-primary ps-3 text-sm">{{ notice }}</p>
+			<form method="post" class="space-y-5" :aria-busy="!!pending" @submit.prevent="submit(mode)">
+				<UFormField v-if="mode === 'register'" label="Name" name="name">
+					<UInput v-model.trim="name" required autocomplete="name" maxlength="100" class="w-full" size="xl" />
+				</UFormField>
+				<UFormField v-if="mode !== 'reset'" label="Email" name="email">
+					<UInput v-model.trim="email" required type="email" autocomplete="username" icon="i-lucide-mail" class="w-full" size="xl" />
+				</UFormField>
+				<UFormField v-if="mode !== 'recover' && mode !== 'resend'" :label="mode === 'reset' ? 'New password' : 'Password'" name="password" :help="mode === 'login' ? undefined : 'Use 8 to 128 characters.'">
+					<template v-if="mode === 'login' && options?.mail" #hint>
+						<ULink exact-query to="/signin?action=recover" class="text-sm">Forgot password?</ULink>
+					</template>
+					<UInput v-model="password" required type="password" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" :minlength="mode === 'login' ? undefined : 8" maxlength="128" class="w-full" size="xl" />
+				</UFormField>
+				<p v-if="error" role="alert" class="text-sm text-primary">{{ error }}</p>
+				<UButton class="action" block size="xl" type="submit" :label="labels[mode]" trailing-icon="i-lucide-arrow-right" :loading="pending === mode" :disabled="!mounted || !!pending" />
+			</form>
+			<template v-if="mode === 'login'">
+				<UButton v-if="passkeys" block class="mt-3" color="neutral" variant="outline" icon="i-lucide-fingerprint" size="xl" label="Sign in with a passkey" :loading="pending === 'passkey'" :disabled="!!pending" @click="submit('passkey')" />
+				<div class="mt-6 flex flex-wrap justify-between gap-3 text-sm">
+					<ULink v-if="options?.registration" exact-query to="/signin?action=register">Create account</ULink>
+					<span v-else class="text-muted">Registration is closed.</span>
+					<ULink v-if="options?.mail" exact-query to="/signin?action=resend">Resend verification</ULink>
+				</div>
+			</template>
+			<ULink v-else exact-query to="/signin" class="mt-6 inline-flex items-center gap-2 text-sm"><UIcon name="i-lucide-arrow-left" />Back to sign in</ULink>
+		</section>
 	</main>
 </template>
+
+<style scoped>
+.layers {
+	background-image: radial-gradient(var(--ui-border) .7px, transparent .8px);
+	background-size: 18px 18px;
+}
+</style>
