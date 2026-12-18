@@ -51,4 +51,14 @@ test('file browser links and stale selections', integration, async (t) => {
 	await sign(credential, current, 403)
 	await remove(current.etag)
 	await api(owner, 'GET', `${base}/object?${new URLSearchParams({ key })}`, undefined, 404)
+
+	// A folder delete takes every file under the prefix and nothing that merely shares its text.
+	for (const name of ['photos/a', 'photos/2024/b', 'photos-old/c']) {
+		await api(owner, 'PUT', `${base}/object?${new URLSearchParams({ key: name })}`, Buffer.from('x'))
+	}
+	await api(owner, 'DELETE', `${base}/folder`, { prefix: 'photos' }, 400)
+	assert.deepEqual(await api(owner, 'DELETE', `${base}/folder`, { prefix: 'photos/' }), { deleted: 2, busy: 0 })
+	assert.deepEqual((await api(owner, 'GET', `${base}/objects`)).objects.map(file => file.key), ['design/../secret', 'photos-old/c'])
+	const usage = (await api(owner, 'GET', '/api/v1/buckets')).buckets.find(bucket => bucket.id === id)
+	assert.deepEqual([usage.usedBytes, usage.objectCount], [9, 2])
 })

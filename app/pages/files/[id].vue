@@ -82,6 +82,17 @@ function select(file = '') {
 function closeFile() {
 	return navigateTo(location(prefix.value, search.value, after.value), { replace: true })
 }
+const toast = useToast()
+async function removeFolder() {
+	const result = await $fetch(`/api/v1/buckets/${id}/folder`, { method: 'DELETE', body: { prefix: prefix.value } })
+	if (result.busy) toast.add({ title: `${result.busy} ${result.busy === 1 ? 'file is' : 'files are'} still uploading and ${result.busy === 1 ? 'was' : 'were'} kept`, color: 'warning' })
+}
+function folderDeleted() {
+	const path = prefix.value
+	navigateTo(location(path.slice(0, path.lastIndexOf('/', path.length - 2) + 1)))
+	refresh()
+}
+
 async function changed() {
 	await closeFile()
 	await refresh()
@@ -107,7 +118,7 @@ useIntervalFn(recheck, 60_000)
 			<template v-else>
 				<h1 ref="heading" tabindex="-1" class="sr-only">{{ bucket.name }}</h1>
 				<header class="mx-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b sm:mx-6">
-					<UTabs v-model="tab" :items="tabs" :content="false" variant="link" size="lg" class="-mb-px min-w-0" :ui="{ list: 'border-0 overflow-x-auto', trigger: 'shrink-0', label: 'overflow-visible' }" />
+					<UTabs v-model="tab" :items="tabs" :content="false" variant="link" size="lg" class="-mb-px min-w-0" :ui="{ list: 'border-0', leadingIcon: 'max-sm:hidden' }" />
 					<div class="flex items-center gap-3 py-2">
 						<p class="text-xs text-muted wrap-anywhere">
 							<span class="text-highlighted" :title="storageSize(bucket.quotaBytes - bucket.usedBytes - bucket.reservedBytes)">{{ storageSize(bucket.quotaBytes - bucket.usedBytes - bucket.reservedBytes, 'compact') }}</span> free of {{ storageSize(bucket.quotaBytes) }} · {{ bucket.role }}
@@ -119,16 +130,27 @@ useIntervalFn(recheck, 60_000)
 				<BucketKeys v-else-if="tab === 'keys'" :bucket="bucket" :self="data.self" class="mx-4 py-5 sm:mx-6" @saved="refresh()" />
 				<template v-else>
 					<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
-						<nav aria-label="File location" class="flex min-w-0 flex-wrap items-center gap-2 font-mono text-sm wrap-anywhere">
-							<NuxtLink :to="location()" class="flex items-center gap-2 py-2 font-sans font-medium text-highlighted hover:underline"><UIcon name="i-lucide-folder-open" />Root</NuxtLink>
-							<span v-if="crumbs[0] && crumbs[0].path.indexOf('/') < crumbs[0].path.length - 1">…</span>
-							<template v-for="folder in crumbs" :key="folder.path">
-								<UIcon name="i-lucide-chevron-right" class="shrink-0 text-muted" />
-								<NuxtLink :to="location(folder.path)" class="min-w-0 py-2 whitespace-pre-wrap hover:underline" :title="folder.path">{{ folder.name }}</NuxtLink>
-							</template>
-						</nav>
+						<div class="flex min-w-0 flex-wrap items-center gap-x-3">
+							<nav aria-label="File location" class="flex min-w-0 flex-wrap items-center gap-2 font-mono text-sm wrap-anywhere">
+								<NuxtLink :to="location()" class="flex items-center gap-2 py-2 font-sans font-medium text-highlighted hover:underline"><UIcon name="i-lucide-folder-open" />Root</NuxtLink>
+								<span v-if="crumbs[0] && crumbs[0].path.indexOf('/') < crumbs[0].path.length - 1">…</span>
+								<template v-for="folder in crumbs" :key="folder.path">
+									<UIcon name="i-lucide-chevron-right" class="shrink-0 text-muted" />
+									<NuxtLink :to="location(folder.path)" class="min-w-0 py-2 whitespace-pre-wrap hover:underline" :title="folder.path">{{ folder.name }}</NuxtLink>
+								</template>
+							</nav>
+							<StorageDialog
+							v-if="manager && prefix" title="Delete folder?" submit="Delete folder" success="Folder deleted"
+							description="This permanently deletes every file in this folder and its subfolders, for everyone. You cannot undo this."
+							:save="removeFolder" @saved="folderDeleted"
+							>
+								<template #trigger><UButton label="Delete folder" icon="i-lucide-folder-x" color="error" variant="ghost" /></template>
+								<code class="block bg-muted p-3 wrap-anywhere whitespace-break-spaces"><bdi>{{ prefix }}</bdi></code>
+								<UCheckbox required label="I understand these files cannot be recovered." />
+							</StorageDialog>
+						</div>
 						<form role="search" class="flex w-full max-w-full items-center gap-2 sm:w-auto" @submit.prevent="navigateTo(location(prefix, draft))">
-							<UFormField label="Search by prefix" name="q" class="min-w-0 grow" :ui="{ label: 'sr-only' }">
+							<UFormField label="Search by prefix" name="q" class="min-w-0 grow" :ui="{ label: 'sr-only', container: 'mt-0' }">
 								<UInput v-model="draft" type="search" placeholder="Starts with…" size="lg" class="w-full" />
 							</UFormField>
 							<UButton type="submit" label="Search" color="neutral" variant="outline" size="lg" />
@@ -165,7 +187,7 @@ useIntervalFn(recheck, 60_000)
 				</template>
 			</template>
 		</div>
-		<aside v-if="tab === 'files' && detail && data && !error" ref="inspector" tabindex="-1" aria-label="Selected file" class="absolute inset-0 overflow-auto bg-(--canvas) pt-(--ui-header-height) outline-none xl:static xl:w-[23rem] xl:bg-default xl:pt-0" @keydown.esc="closeFile">
+		<aside v-if="tab === 'files' && detail && data && !error" ref="inspector" tabindex="-1" aria-label="Selected file" class="absolute inset-0 overflow-auto bg-(--canvas) pt-(--ui-header-height) outline-none xl:static xl:w-[23rem] xl:pt-0" @keydown.esc="closeFile">
 			<FileDetails :key="detail.key + ':' + detail.etag" :bucket-id="id" :file="detail" :can-delete="manager" @close="closeFile" @changed="changed">
 				<FileShare :bucket-id="id" :self="data.self" :file="detail" @keys="tab = 'keys'" @changed="refresh()" />
 			</FileDetails>
