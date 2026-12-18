@@ -59,15 +59,18 @@ A bar beside text is a border pretending to be an alert.
 
 | Text | Replacement |
 | --- | --- |
-| "N invalid access keys" under a bucket row and on Files | A warning button with the count, beside Access keys. It opens a popover with the explanation and a "Review keys" action. The row keeps its height. |
+| "N invalid access keys" under a bucket row and on Files | A warning button with the count, beside Access keys. It opens a popover with the explanation and a "Review keys" action. The row keeps its height. In the stacked phone layout it sits beside the role, so the actions stay on one line. |
 | Rename warning, save-the-secret notice, key rotation warning, affected keys, upload conflict, sign-in notices | A tinted callout block (`.callout`). No bar. |
 
 ### Kept, and why
 
 - Row dividers and input outlines, as above.
-- The crimson edge on the current sidebar page and on a hovered bucket row. These are state markers that animate in, not separators. Open to removal if they read as lines.
-- Dialog and popover rings (Nuxt UI theme). On the dark theme a shadow cannot lift a floating surface. Revisit with a tone-only treatment after this pass.
+- The crimson edge on a hovered bucket row: a state marker that animates in, not a separator. The same edge on the current sidebar page was removed; tone and crimson type mark it.
 - The line between file properties and custom metadata in the inspector: a rule inside one definition list.
+
+### Floating surfaces
+
+Dialogs, popovers, select menus, toasts and tooltips keep the Nuxt UI outline. They float over arbitrary content, and on the dark theme a shadow cannot lift them. A tone-only version was tried and reverted: on light, a white popover over a white panel was held apart by a faint shadow alone. The floating navbar is the exception: it has no line.
 
 ## Floating navbar
 
@@ -85,5 +88,4 @@ A bar beside text is a border pretending to be an alert.
 
 ## Not in this pass
 
-- Restyling dialogs, popovers and menus.
 - Any change to navigation, routes or what each page contains.

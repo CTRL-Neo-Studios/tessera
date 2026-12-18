@@ -76,14 +76,18 @@ function remove(id: string) {
 						<NuxtLink :to="`/files/${bucket.id}`" class="name flex min-w-0 items-center gap-3 font-medium text-highlighted">
 							<i class="chip" /><bdi class="wrap-anywhere">{{ bucket.name }}</bdi>
 						</NuxtLink>
-						<span class="caption">{{ bucket.role }}</span>
+						<!-- stacked layout: the warning rides beside the role so the actions keep to one line -->
+						<span class="flex items-center gap-2">
+							<span v-if="bucket.invalidKeyCount" class="@4xl:hidden"><InvalidKeys :count="bucket.invalidKeyCount" @review="expanded = `keys:${bucket.id}`" /></span>
+							<span class="caption">{{ bucket.role }}</span>
+						</span>
 						<div class="min-w-0 space-y-1.5 wrap-anywhere">
 							<p class="font-mono text-[.8rem]" :title="storageSize(bucket.usedBytes)">{{ storageSize(bucket.usedBytes, 'compact') }} / {{ storageSize(bucket.quotaBytes) }}</p>
 							<TileMeter :size="bucket.quotaBytes" :used="bucket.usedBytes" :reserved="bucket.reservedBytes" label="Used and reserved storage" class="text-highlighted" />
 							<p class="text-xs text-muted" :title="storageSize(bucket.quotaBytes - bucket.usedBytes - bucket.reservedBytes)"><template v-if="bucket.reservedBytes">{{ storageSize(bucket.reservedBytes) }} reserved · </template>{{ storageSize(bucket.quotaBytes - bucket.usedBytes - bucket.reservedBytes, 'compact') }} free</p>
 						</div>
 						<div class="flex flex-wrap items-center gap-1 @4xl:justify-end">
-							<InvalidKeys v-if="bucket.invalidKeyCount" :count="bucket.invalidKeyCount" @review="expanded = `keys:${bucket.id}`" />
+							<span v-if="bucket.invalidKeyCount" class="hidden @4xl:inline-flex"><InvalidKeys :count="bucket.invalidKeyCount" @review="expanded = `keys:${bucket.id}`" /></span>
 							<UButton :to="`/files/${bucket.id}`" label="Files" icon="i-lucide-folder" color="neutral" variant="ghost" />
 							<UButton
 								label="Access keys" icon="i-lucide-key-round" color="neutral" variant="ghost"

@@ -131,12 +131,7 @@
 	.navbar:has(~ main > aside) { right: 23rem; }
 }
 
-/* Sidebar: the current page carries a crimson edge that grows in; icons lean toward the pointer. */
-.nav [data-slot=link]::after {
-	content: ''; position: absolute; inset-block: .2rem; inset-inline-start: 0; width: 3px;
-	background: var(--slab); scale: 1 0; transition: scale .5s var(--ease-overshoot);
-}
-.nav [data-slot=link][data-active]::after { scale: 1; }
+/* Sidebar: the current page is marked by tone and crimson type alone; icons lean toward the pointer. */
 .nav [data-slot=linkLeadingIcon] { transition: translate .5s var(--ease-overshoot), color .2s; }
 .nav [data-slot=link]:is(:hover, :focus-visible) [data-slot=linkLeadingIcon] { translate: .2rem 0; }
 
