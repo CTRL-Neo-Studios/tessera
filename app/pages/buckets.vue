@@ -1,7 +1,7 @@
 <script setup lang="ts">
 definePageMeta({ auth: 'user', alias: '/' })
 useHead({ title: 'Buckets' })
-const { data, error, refresh } = await useBucketDirectory()
+const { data, error, refetch: refresh } = useBucketDirectory()
 const filter = ref('')
 const buckets = computed(() => data.value?.buckets.filter(bucket => bucket.name.includes(filter.value.toLowerCase())))
 const allocation = computed(() => data.value?.allocation)

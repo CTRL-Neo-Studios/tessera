@@ -11,7 +11,7 @@ const draft = ref(search.value)
 watch([prefix, search], () => { draft.value = search.value })
 const panel = ref<'keys' | 'members'>()
 const inspector = useTemplateRef('inspector')
-const { data: directory, error: directoryError, refresh: loadDirectory } = useBucketDirectory()
+const { data: directory, error: directoryError, refetch: loadDirectory } = useBucketDirectory()
 const rows = useTemplateRef('rows')
 const heading = useTemplateRef('heading')
 const request = computed(() => new URLSearchParams({
@@ -19,20 +19,21 @@ const request = computed(() => new URLSearchParams({
 }).toString())
 
 // Keep literal object keys out of route paths. Use the original escaped query even for '+' and '%2F'.
-const { data, error, status, refresh } = useLazyAsyncData(`files:${id}`, async (_, { signal }) => {
-	const params = request.value
-	const [, page] = await Promise.all([
-		loadDirectory({ dedupe: 'defer' }),
-		$fetch(`/api/v1/buckets/${id}/objects?${params}`, { signal, retry: false }),
-	])
-	const account = directory.value
-	if (!account) throw directoryError.value
-	const bucket = account.buckets.find(item => item.id === id)
-	if (!bucket) throw createError({ statusCode: 404 })
-	return { bucket, self: account.userId, page, params }
-}, { server: false, watch: [request] })
-const bucket = computed(() => data.value?.bucket)
-const page = computed(() => data.value?.params === request.value ? data.value.page : undefined)
+const fetchObjects = useRequestFetch()
+const listing = useQuery({
+	key: () => ['objects', id, request.value],
+	query: ({ signal }) => fetchObjects(`/api/v1/buckets/${id}/objects?${request.value}`, { signal, retry: false }),
+})
+const bucket = computed(() => directory.value?.buckets.find(item => item.id === id))
+const data = computed(() => bucket.value && directory.value && { bucket: bucket.value, self: directory.value.userId })
+const page = listing.data
+const error = computed(() => listing.error.value ?? directoryError.value
+	?? (directory.value && !bucket.value ? { statusCode: 404 } : null))
+const status = computed(() => listing.asyncStatus.value === 'loading' ? 'pending' : listing.status.value)
+// Uploads and deletions also change bucket usage in the directory.
+function refresh() {
+	return Promise.all([listing.refetch(), loadDirectory()])
+}
 const detail = computed(() => page.value?.objects.find(file => file.key === selected.value))
 watch(() => detail.value?.key, (key, previous) => {
 	if (key) {
@@ -75,7 +76,6 @@ async function changed() {
 function recheck() {
 	if (document.visibilityState === 'visible' && status.value === 'success') refresh()
 }
-useEventListener('focus', recheck)
 useEventListener('pageshow', event => { if (event.persisted) recheck() })
 useIntervalFn(recheck, 60_000)
 watch(() => bucket.value?.role, () => { panel.value = undefined })

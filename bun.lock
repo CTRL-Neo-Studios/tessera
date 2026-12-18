@@ -55,6 +55,7 @@
   ],
   "patchedDependencies": {
     "@nuxthub/core@0.10.16": "patches/@nuxthub%2Fcore@0.10.16.patch",
+    "drizzle-orm@0.45.4": "patches/drizzle-orm@0.45.4.patch",
   },
   "packages": {
     "@alloc/quick-lru": ["@alloc/quick-lru@5.3.0", "", {}, "sha512-U4+70Pc5ZS9osnCBCE5Jha/ciHM+Yp+CNMNC/7HvYbNRk1Ldd+f7qO65W5qfhu/TCv+/ozljlXXe9Nj8419DMA=="],

@@ -18,8 +18,12 @@ export const idle = sql`clock_timestamp() + interval '24 hours'`
 // Lock in the same order as key management: bucket, identity, credential.
 export async function authorizeScope(tx: Transaction, scope: Scope, access: 'read' | 'write' | 'delete', lock = false) {
 	const { bucketId, actorId, accessKeyId } = scope
-	const target = await authorize(tx, bucketId, actorId, access, lock)
-	if (accessKeyId) await checkKey(tx, accessKeyId, bucketId, actorId, lock)
+	if (lock) {
+		const target = await authorize(tx, bucketId, actorId, access, lock)
+		if (accessKeyId) await checkKey(tx, accessKeyId, bucketId, actorId, lock)
+		return target
+	}
+	const [target] = await Promise.all([authorize(tx, bucketId, actorId, access), accessKeyId && checkKey(tx, accessKeyId, bucketId, actorId, lock)])
 	return target
 }
 

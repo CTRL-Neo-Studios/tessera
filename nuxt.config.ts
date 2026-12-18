@@ -14,7 +14,7 @@ export default defineNuxtConfig({
 		// NuxtHub embeds a resolved URL in the server bundle. Keep CLI migrations on their configured database.
 		function runtimePostgres(_, nuxt) {
 			const db = nuxt.options.hub && nuxt.options.hub.db
-			if (!nuxt.options.dev && !nuxt.options._prepare && typeof db === 'object') db.connection = { url: '' }
+			if (!nuxt.options.dev && !nuxt.options._prepare && typeof db === 'object') db.connection = { ...db.connection, url: '' }
 		},
 		'@nuxthub/core',
 		'@type32/isometry-nuxt-auth',
@@ -43,6 +43,9 @@ export default defineNuxtConfig({
 		db: {
 			dialect: 'postgresql',
 			driver: 'postgres-js',
+			// Unprepared parameterized queries cost an extra round trip each. Build with
+			// TESSERA_DATABASE_PREPARE=false behind a transaction pooler without prepared statement support.
+			connection: { prepare: process.env.TESSERA_DATABASE_PREPARE !== 'false' },
 			applyMigrationsDuringBuild: false,
 			applyMigrationsDuringDev: false,
 		},

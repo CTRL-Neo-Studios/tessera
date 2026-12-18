@@ -18,9 +18,10 @@ function membership(id: string) {
 	return and(eq(member.bucketId, bucket.id), eq(member.userId, id))
 }
 
-export function listBuckets(userId: string) {
-	return db.transaction(async (tx) => {
-		const buckets = await tx.select({
+// Two independent reads in parallel; a transaction would add three round trips to every page load.
+export async function listBuckets(userId: string) {
+	const [buckets, allocation] = await Promise.all([
+		db.select({
 			...getTableColumns(bucket),
 			role: sql<Role | 'owner'>`case when ${bucket.ownerId} = ${userId} then 'owner' else ${member.role} end`,
 			invalidKeyCount: sql<number>`(select count(*)::int from ${accessKey}
@@ -29,9 +30,10 @@ export function listBuckets(userId: string) {
 				and ${accessKey.reason} is distinct from 'Rotated'
 				and (${accessKey.revokedAt} is not null or ${accessKey.expiresAt} <= now()))`,
 		}).from(bucket).leftJoin(member, membership(userId))
-			.where(or(eq(bucket.ownerId, userId), isNotNull(member.userId))).orderBy(bucket.name)
-		return { userId, allocation: await memberAllocation(tx, userId), buckets }
-	}, { isolationLevel: 'repeatable read', accessMode: 'read only' })
+			.where(or(eq(bucket.ownerId, userId), isNotNull(member.userId))).orderBy(bucket.name),
+		memberAllocation(db, userId),
+	])
+	return { userId, allocation, buckets }
 }
 
 export async function addBucket(tx: Transaction, ownerId: string, values: z.infer<typeof bucketFields>) {

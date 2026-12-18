@@ -4,6 +4,7 @@ import { allocate, consoleSession } from '../../../storage/console'
 
 export default defineEventHandler(async (event) => {
 	const session = await consoleSession(event)
-	await requireAccess(event, allocate, session)
-	return overview(session.operator)
+	// A denied request discards the overview.
+	const [, result] = await Promise.all([requireAccess(event, allocate, session), overview(session.operator)])
+	return result
 })

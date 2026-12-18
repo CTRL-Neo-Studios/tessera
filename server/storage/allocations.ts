@@ -37,7 +37,7 @@ const usage = {
 	bucketCount: count(bucket.id),
 }
 
-export async function memberAllocation(tx: Transaction, id: string) {
+export async function memberAllocation(tx: Pick<Transaction, 'select'>, id: string) {
 	const [row] = await tx.select({ ...limits, ...usage }).from(user)
 		.leftJoin(allocation, eq(allocation.userId, user.id))
 		.leftJoin(bucket, eq(bucket.ownerId, user.id))
@@ -52,32 +52,33 @@ export async function requireRoom(tx: Transaction, id: string, bytes: number, sl
 	if (bytes > current.budgetBytes - current.allocatedBytes) reject(409, 'Not enough unallocated storage')
 }
 
+// Independent reads in parallel; a snapshot transaction would add four round trips to the page.
 export async function overview(operator: boolean) {
-	return db.transaction(async (tx) => {
-		const [settings] = await tx.select().from(instance)
-		if (!settings) reject(503, 'Storage is not initialized')
-		const rows = await tx.select({
+	const [[settings], rows, recovery] = await Promise.all([
+		db.select().from(instance),
+		db.select({
 			userId: user.id, email: user.email, suspended, ...limits, ...usage,
 			canCreate: sql<boolean>`exists(select 1 from ${grant} where ${grant.userId} = ${user.id} and ${grant.permission} = 'buckets.create')`,
 			canAllocate: sql<boolean>`exists(select 1 from ${grant} where ${grant.userId} = ${user.id} and ${grant.permission} = 'allocations.manage')`,
 		}).from(user).leftJoin(allocation, eq(allocation.userId, user.id))
-			.leftJoin(bucket, eq(bucket.ownerId, user.id)).groupBy(user.id, allocation.userId).orderBy(user.email)
-		const recovery = operator ? await tx.select({
+			.leftJoin(bucket, eq(bucket.ownerId, user.id)).groupBy(user.id, allocation.userId).orderBy(user.email),
+		operator ? db.select({
 			id: bucket.id, name: bucket.name, quotaBytes: bucket.quotaBytes, ownerId: bucket.ownerId,
-		}).from(bucket).innerJoin(user, eq(user.id, bucket.ownerId)).where(suspended).orderBy(bucket.name) : []
-		let allocatedBytes = 0
-		const members = rows.map((member) => {
-			allocatedBytes += member.budgetBytes
-			const inherited = isOperator(member.userId)
-			return {
-				...member,
-				operator: operator && inherited,
-				canCreate: inherited || member.canCreate,
-				canAllocate: inherited || member.canAllocate,
-			}
-		})
-		return { operator, capacityBytes: settings.capacityBytes, allocatedBytes, members, recovery }
-	}, { isolationLevel: 'repeatable read', accessMode: 'read only' })
+		}).from(bucket).innerJoin(user, eq(user.id, bucket.ownerId)).where(suspended).orderBy(bucket.name) : [],
+	])
+	if (!settings) reject(503, 'Storage is not initialized')
+	let allocatedBytes = 0
+	const members = rows.map((member) => {
+		allocatedBytes += member.budgetBytes
+		const inherited = isOperator(member.userId)
+		return {
+			...member,
+			operator: operator && inherited,
+			canCreate: inherited || member.canCreate,
+			canAllocate: inherited || member.canAllocate,
+		}
+	})
+	return { operator, capacityBytes: settings.capacityBytes, allocatedBytes, members, recovery }
 }
 
 async function checkCapacity(tx: Transaction, available: number, except?: string) {

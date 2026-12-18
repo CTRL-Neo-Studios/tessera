@@ -7,17 +7,19 @@ import { authorizeScope, current, quotedEtag, type Scope } from './objects'
 
 const { object, objectRevision: revision } = schema
 
-function snapshot<T>(scope: Scope, operation: (tx: Transaction) => Promise<T>) {
+function authorizedRead<T>(scope: Scope, operation: (tx: Transaction) => Promise<T>) {
+	// Pipelined on one connection. A denied read discards the operation's result. Isolation options would cost
+	// another round trip, and each read is a single statement.
 	return db.transaction(async (tx) => {
-		await authorizeScope(tx, scope, 'read')
-		return operation(tx)
-	}, { isolationLevel: 'repeatable read', accessMode: 'read only' })
+		const [, result] = await Promise.all([authorizeScope(tx, scope, 'read'), operation(tx)])
+		return result
+	})
 }
 
 type Listing = { prefix?: string, after?: string, delimiter?: string, limit?: number }
 
 export function listObjects(scope: Scope, { prefix = '', after = '', delimiter, limit = 1000 }: Listing) {
-	return snapshot(scope, async (tx) => {
+	return authorizedRead(scope, async (tx) => {
 		// Fold before applying the cursor and limit: all descendants occupy one page slot.
 		const offset = sql`length(${prefix}::text)`
 		const folder = delimiter
@@ -60,7 +62,7 @@ function byteRange(header: string | null, size: number) {
 }
 
 export async function headObject(scope: Scope, key: string) {
-	const row = await snapshot(scope, tx => current(tx, scope.bucketId, key))
+	const row = await authorizedRead(scope, tx => current(tx, scope.bucketId, key))
 	if (!row) reject(404, 'Object not found')
 	return row
 }

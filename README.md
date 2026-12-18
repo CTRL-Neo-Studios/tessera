@@ -108,7 +108,7 @@ Operators can `POST {}` to `/api/v1/storage/bind`, `/api/v1/storage/cleanup` or 
 
 ## Deployment
 
-For production, run `bun run build` without secrets. Supply `DATABASE_URL` when migrating and when starting `node .output/server/index.mjs`. Do not rely on `.env` being loaded by the built server. Preserve the public origin through the reverse proxy and never cache authenticated pages or `/api/auth/**`.
+For production, run `bun run build` without secrets. Supply `DATABASE_URL` when migrating and when starting `node .output/server/index.mjs`. Tessera uses prepared statements, so each query costs one database round trip instead of two. Behind a transaction-mode pooler without prepared statement support, build with `TESSERA_DATABASE_PREPARE=false`. Keep the database close to the server: every request waits on a few sequential round trips. Do not rely on `.env` being loaded by the built server. Preserve the public origin through the reverse proxy and never cache authenticated pages or `/api/auth/**`.
 
 Rate limits share a bucket per endpoint unless a client IP is available. Only set `NUXT_ISOMETRY_TRUSTED_IP_HEADER` if the server is reachable exclusively through a trusted proxy that overwrites that header with the client IP.
 

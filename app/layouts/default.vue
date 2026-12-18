@@ -1,8 +1,8 @@
 <script setup lang="ts">
 const { loggedIn, signOut, user } = useUserSession()
 const route = useRoute()
-const { data: member } = await useFetch('/api/v1/users/me')
-const { data: directory } = await useBucketDirectory()
+const { data: member } = useMember()
+const { data: directory } = useBucketDirectory()
 const open = ref(false)
 const pages = computed(() => [
 	{ label: 'Buckets', icon: 'i-lucide-layers', to: '/buckets', active: ['/', '/buckets'].includes(route.path) },

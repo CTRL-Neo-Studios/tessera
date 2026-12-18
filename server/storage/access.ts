@@ -38,11 +38,13 @@ const { bucket, user, bucketMember: member } = schema
 export async function authorize(tx: Transaction, bucketId: string, actorId: string, access: 'read' | 'write' | 'delete', lock = false) {
 	// Membership edits also lock the bucket. Read the grants after acquiring it, not in the waiting query's snapshot.
 	const buckets = tx.select().from(bucket).where(eq(bucket.id, bucketId))
-	const [current] = await (lock ? buckets.for('update') : buckets)
-	if (!current) reject(404, 'Bucket not found')
 	const actors = tx.select({ id: lock ? auditActor(user.id) : user.id, suspended, verified: user.emailVerified, role: member.role }).from(user)
 		.leftJoin(member, and(eq(member.bucketId, bucketId), eq(member.userId, user.id))).where(eq(user.id, actorId))
-	const [actor] = await (lock ? actors.for('share', { of: user }) : actors)
+	// Unlocked reads don't depend on each other, so both queries are pipelined.
+	const [[current], [actor]] = lock
+		? [await buckets.for('update'), await actors.for('share', { of: user })]
+		: await Promise.all([buckets, actors])
+	if (!current) reject(404, 'Bucket not found')
 	if (!actor?.verified || actor.suspended) reject(403, 'An active verified account is required')
 	if (current.ownerId === actorId) return current
 	if (!actor.role) reject(404, 'Bucket not found')

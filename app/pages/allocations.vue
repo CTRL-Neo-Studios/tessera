@@ -2,9 +2,12 @@
 definePageMeta({ auth: 'user' })
 useHead({ title: 'Storage allocations' })
 const { user } = useUserSession()
-const { refresh: refreshBuckets } = await useBucketDirectory()
-const { data, error, refresh } = await useFetch('/api/v1/storage/allocations')
-if (error.value?.statusCode === 403) throw createError(error.value)
+const { refetch: refreshBuckets } = useBucketDirectory()
+const request = useRequestFetch()
+const { data, error, refetch: refresh } = useQuery({
+	key: () => ['allocations', user.value?.id ?? ''],
+	query: () => request('/api/v1/storage/allocations'),
+})
 
 const expanded = ref('')
 const filter = ref('')
@@ -49,7 +52,8 @@ function recover(id: string) {
 
 <template>
 	<main class="workspace">
-		<p v-if="error" role="alert">Could not load allocations. <UButton label="Retry" variant="link" @click="refresh()" /></p>
+		<p v-if="error?.statusCode === 403" role="alert">Only operators and allocation managers can view allocations.</p>
+		<p v-else-if="error" role="alert">Could not load allocations. <UButton label="Retry" variant="link" @click="refresh()" /></p>
 		<template v-else-if="data">
 			<StorageSummary v-model:hot="hot" title="Instance capacity" unit="member" :total="data.capacityBytes" :allocated="data.allocatedBytes" :segments="shares">
 				<template v-if="data.operator && !data.capacityBytes" #note>

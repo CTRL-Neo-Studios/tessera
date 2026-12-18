@@ -1,8 +1,7 @@
 <script setup lang="ts">
 definePageMeta({ auth: 'user' })
 useHead({ title: 'Account' })
-const { data: member, error } = await useFetch('/api/v1/users/me')
-if (error.value) throw createError(error.value)
+const { data: member, error, refetch } = useMember()
 </script>
 
 <template>
@@ -19,5 +18,9 @@ if (error.value) throw createError(error.value)
 			</section>
 			<AccountSecurity />
 		</div>
+	</main>
+	<main v-else class="workspace">
+		<p v-if="error" role="alert">Could not load your account. <UButton label="Retry" variant="link" @click="refetch()" /></p>
+		<p v-else role="status">Loading account…</p>
 	</main>
 </template>
