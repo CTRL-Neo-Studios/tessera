@@ -20,6 +20,7 @@
         "@pinia/colada": "^2.0.3",
         "@pinia/colada-nuxt": "1.2.1",
         "@pinia/nuxt": "1.0.4",
+        "@tanstack/vue-table": "^8.21.3",
         "@type32/isometry-nuxt-auth": "file:../isometry-nuxt-auth",
         "@type32/nuxt-cs-utils": "file:../client-server-utils",
         "@type32/nuxt-ui-extras": "^0.1.3",

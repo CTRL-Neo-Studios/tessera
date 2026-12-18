@@ -1,20 +1,33 @@
 <script setup lang="ts">
-import type { DropdownMenuItem } from '@nuxt/ui'
+import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 
 const props = defineProps<{ self: string }>()
 const client = useAuthClient()!
 const { data: allocations, error, refetch, editing, allocationSaved } = useInstanceAllocations()
 const limit = 20
 const page = ref(1)
+// Sorted and paged by the auth server, so only account fields are sortable; budgets sort under Allocations.
+const sorting = ref([{ id: 'createdAt', desc: true }])
+watch(sorting, () => { page.value = 1 })
 const { data, status, refresh } = await useAsyncData('members', async () => {
+	const [sort = { id: 'createdAt', desc: true }] = sorting.value
 	const result = await client.admin.listUsers({ query: {
-		limit, offset: (page.value - 1) * limit, sortBy: 'createdAt', sortDirection: 'desc',
+		limit, offset: (page.value - 1) * limit, sortBy: sort.id, sortDirection: sort.desc ? 'desc' : 'asc',
 	} })
 	if (result.error) throw createError({ statusCode: result.error.status })
 	return result.data
-}, { watch: [page], server: false })
+}, { watch: [page, sorting], server: false })
 const byId = computed(() => new Map(allocations.value?.members.map(member => [member.userId, member])))
-const rows = computed(() => data.value?.users.map(user => ({ user, member: byId.value.get(user.id) })))
+const rows = computed(() => data.value?.users.map(user => ({ ...user, member: byId.value.get(user.id) })) ?? [])
+type Row = typeof rows.value[number]
+const columns: TableColumn<Row>[] = [
+	{ accessorKey: 'name', ...sortable<Row>('Name') },
+	{ accessorKey: 'email', ...sortable<Row>('Email'), meta: { class: { td: 'min-w-52 whitespace-normal wrap-anywhere' } } },
+	{ id: 'status', header: 'Status' },
+	{ id: 'budget', header: 'Budget' },
+	{ accessorKey: 'createdAt', ...sortable<Row>('Joined') },
+	{ id: 'actions', meta: { class: { td: 'text-end' } } },
+]
 const grants = [
 	{ field: 'canCreate', permission: 'buckets.create', label: 'Create buckets', detail: 'Creation also requires a budget and a free bucket slot. Revoking permission leaves existing buckets in place.' },
 	{ field: 'canAllocate', permission: 'allocations.manage', label: 'Manage allocations', detail: 'This lets the user see all budgets and set limits for other accounts. It does not grant access to bucket contents.' },
@@ -63,36 +76,46 @@ async function setSuspended() {
 		<header class="caption mb-3 flex items-center gap-3">
 			<i class="dia" /><h2 id="instance-members" class="caption">Instance users</h2><i class="dots" /><span v-if="data" class="text-highlighted">{{ data.total }}</span>
 		</header>
-		<div class="sheet divide-y px-4 text-sm">
-			<p v-if="status === 'error'" role="alert" class="py-4">Could not load users. <UButton variant="link" label="Retry" @click="refresh()" /></p>
-			<p v-else-if="error" role="alert" class="py-4">Could not load user permissions. <UButton variant="link" label="Retry" @click="refetch()" /></p>
-			<p v-else-if="status === 'pending' || !allocations" role="status" class="py-4">Loading users…</p>
-			<p v-else-if="!allocations.operator" role="alert" class="py-4">Only operators can manage users.</p>
+		<div class="text-sm">
+			<p v-if="status === 'error'" role="alert">Could not load users. <UButton variant="link" label="Retry" @click="refresh()" /></p>
+			<p v-else-if="error" role="alert">Could not load user permissions. <UButton variant="link" label="Retry" @click="refetch()" /></p>
+			<p v-else-if="!allocations" role="status">Loading users…</p>
+			<p v-else-if="!allocations.operator" role="alert">Only operators can manage users.</p>
 			<template v-else>
-				<div v-for="{ user, member } in rows" :key="user.id" class="flex items-center justify-between gap-3 py-3">
-					<div class="grid min-w-0 grow gap-2 wrap-anywhere @3xl:grid-cols-[1.5fr_1fr_1fr] @3xl:items-center">
-						<div>
-							<p class="font-medium text-highlighted">{{ user.name }} <span v-if="user.id === self" class="caption">You</span></p>
-							<p class="text-muted">{{ user.email }}</p>
-						</div>
-						<template v-if="member">
-							<div>
-								<p class="flex items-center gap-1.5" :class="{ 'text-error': member.suspended }">
-									<UIcon :name="member.suspended ? 'i-lucide-ban' : user.emailVerified ? 'i-lucide-circle-check' : 'i-lucide-clock'" class="shrink-0" />
-									{{ member.suspended ? 'Suspended' : user.emailVerified ? 'Verified' : 'Awaiting verification' }}
-								</p>
-								<p v-if="member.operator" class="text-muted">Operator</p>
-								<p v-else class="text-muted">{{ member.canCreate ? 'Can create buckets' : 'Cannot create buckets' }}{{ member.canAllocate ? ' · Manages allocations' : '' }}</p>
-							</div>
-							<p>{{ storageSize(member.budgetBytes) }} budget <span class="block text-muted">{{ member.bucketCount }} / {{ member.bucketLimit }} slots used</span></p>
+				<UTable
+					v-model:sorting="sorting" :data="rows" :columns="columns" :sorting-options="{ manualSorting: true }"
+					:loading="status === 'pending'" empty="No users." class="sheet"
+				>
+					<template #name-cell="{ row }">
+						<span class="font-medium text-highlighted">{{ row.original.name }}</span> <span v-if="row.original.id === self" class="caption">You</span>
+					</template>
+					<template #status-cell="{ row: { original: user } }">
+						<template v-if="user.member">
+							<p class="flex items-center gap-1.5" :class="{ 'text-error': user.member.suspended }">
+								<UIcon :name="user.member.suspended ? 'i-lucide-ban' : user.emailVerified ? 'i-lucide-circle-check' : 'i-lucide-clock'" class="shrink-0" />
+								{{ user.member.suspended ? 'Suspended' : user.emailVerified ? 'Verified' : 'Awaiting verification' }}
+							</p>
+							<p v-if="user.member.operator" class="text-muted">Operator</p>
+							<p v-else class="text-muted">{{ user.member.canCreate ? 'Can create buckets' : 'Cannot create buckets' }}{{ user.member.canAllocate ? ' · Manages allocations' : '' }}</p>
 						</template>
-					</div>
-					<UDropdownMenu v-if="member" :items="userMenu(member)" :content="{ align: 'end' }">
-						<UButton icon="i-lucide-ellipsis" color="neutral" variant="ghost" :aria-label="`User actions for ${user.email}`" />
-					</UDropdownMenu>
-					<UButton v-else label="Refresh permissions" variant="link" @click="refetch()" />
-				</div>
-				<UPagination v-if="data && data.total > limit" v-model:page="page" :items-per-page="limit" :total="data.total" class="overflow-x-auto py-4" />
+					</template>
+					<template #budget-cell="{ row: { original: user } }">
+						<template v-if="user.member">
+							{{ storageSize(user.member.budgetBytes) }}
+							<span class="block text-muted">{{ user.member.bucketCount }} / {{ user.member.bucketLimit }} slots used</span>
+						</template>
+					</template>
+					<template #createdAt-cell="{ row }">
+						<time :datetime="new Date(row.original.createdAt).toISOString()">{{ new Date(row.original.createdAt).toLocaleDateString() }}</time>
+					</template>
+					<template #actions-cell="{ row: { original: user } }">
+						<UDropdownMenu v-if="user.member" :items="userMenu(user.member)" :content="{ align: 'end' }">
+							<UButton icon="i-lucide-ellipsis" color="neutral" variant="ghost" :aria-label="`User actions for ${user.email}`" />
+						</UDropdownMenu>
+						<UButton v-else label="Refresh permissions" variant="link" @click="refetch()" />
+					</template>
+				</UTable>
+				<UPagination v-if="data && data.total > limit" v-model:page="page" :items-per-page="limit" :total="data.total" class="mt-4 flex justify-end" />
 				<SettingsAllocationDialog
 					v-if="editing" :member="editing" :available="allocations.capacityBytes - allocations.allocatedBytes"
 					@saved="allocationSaved" @close="editing = undefined"

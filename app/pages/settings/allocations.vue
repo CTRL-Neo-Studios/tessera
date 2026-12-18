@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { DropdownMenuItem } from '@nuxt/ui'
+import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
+import { getPaginationRowModel } from '@tanstack/vue-table'
 
 useHead({ title: 'Storage allocations' })
 const { user } = useUserSession()
@@ -9,12 +10,22 @@ const members = computed(() => {
 	const query = filter.value.toLowerCase()
 	return query ? data.value?.members.filter(member => member.email.toLowerCase().includes(query)) : data.value?.members
 })
+type Member = NonNullable<typeof data.value>['members'][number]
+const columns: TableColumn<Member>[] = [
+	{ accessorKey: 'email', ...sortable<Member>('User'), meta: { class: { td: 'min-w-52 whitespace-normal wrap-anywhere' } } },
+	{ accessorKey: 'budgetBytes', ...sortable<Member>('Storage budget') },
+	{ accessorKey: 'allocatedBytes', ...sortable<Member>('In bucket quotas') },
+	{ accessorKey: 'bucketCount', ...sortable<Member>('Slots used') },
+	{ id: 'actions', meta: { class: { td: 'text-end' } } },
+]
+const sorting = ref([{ id: 'email', desc: false }])
+const pagination = ref({ pageIndex: 0, pageSize: 20 })
 const capacity = ref('')
 const recipient = ref('')
 const emails = computed(() => new Map(data.value?.members.map(member => [member.userId, member.email])))
 const copyAction = useCopyAction()
 
-function budgetMenu(member: NonNullable<typeof editing.value>): DropdownMenuItem[] {
+function budgetMenu(member: Member): DropdownMenuItem[] {
 	return [
 		{ label: 'Edit allocation', icon: 'i-lucide-pencil', onSelect: () => { editing.value = member } },
 		copyAction('email', member.email),
@@ -68,25 +79,28 @@ function recover(id: string) {
 					</div>
 					<UInput v-model.trim="filter" type="search" icon="i-lucide-search" placeholder="Filter by email" aria-label="Filter by email" />
 				</header>
-				<div class="sheet mt-3 divide-y">
-					<div class="budget-row list-heading hidden @3xl:grid" aria-hidden="true">
-						<span>User</span><span>Storage budget</span><span>In bucket quotas</span><span>Slots used</span>
-					</div>
-					<p v-if="!members?.length" class="p-5 text-muted">No matching users.</p>
-					<article v-for="member in members" :key="member.userId" class="budget-row grid wrap-anywhere">
-						<div class="min-w-0">
-							<h3 class="font-medium text-highlighted">{{ member.email }} <span v-if="member.userId === user?.id" class="caption">You</span></h3>
-							<p v-if="member.suspended" class="text-error">Suspended</p>
-							<p v-else-if="!member.canCreate" class="text-muted">Cannot create buckets</p>
-						</div>
-						<p><span class="text-muted @3xl:sr-only">Storage budget: </span>{{ storageSize(member.budgetBytes) }}</p>
-						<p><span class="text-muted @3xl:sr-only">In bucket quotas: </span>{{ storageSize(member.allocatedBytes) }}</p>
-						<p><span class="text-muted @3xl:sr-only">Slots used: </span>{{ member.bucketCount }} / {{ member.bucketLimit }}</p>
+				<UTable
+					v-model:sorting="sorting" v-model:pagination="pagination" :data="members ?? []" :columns="columns"
+					:pagination-options="{ getPaginationRowModel: getPaginationRowModel() }" empty="No matching users." class="sheet mt-3"
+				>
+					<template #email-cell="{ row: { original: member } }">
+						<p class="font-medium text-highlighted">{{ member.email }} <span v-if="member.userId === user?.id" class="caption">You</span></p>
+						<p v-if="member.suspended" class="text-error">Suspended</p>
+						<p v-else-if="!member.canCreate" class="text-muted">Cannot create buckets</p>
+					</template>
+					<template #budgetBytes-cell="{ row }">{{ storageSize(row.original.budgetBytes) }}</template>
+					<template #allocatedBytes-cell="{ row }">{{ storageSize(row.original.allocatedBytes) }}</template>
+					<template #bucketCount-cell="{ row }">{{ row.original.bucketCount }} / {{ row.original.bucketLimit }}</template>
+					<template #actions-cell="{ row: { original: member } }">
 						<UDropdownMenu v-if="data.operator || member.userId !== user?.id" :items="budgetMenu(member)" :content="{ align: 'end' }">
-							<UButton color="neutral" variant="ghost" icon="i-lucide-ellipsis" :aria-label="`Allocation actions for ${member.email}`" class="col-start-2 row-start-1 justify-self-end @3xl:col-auto @3xl:row-auto" />
+							<UButton color="neutral" variant="ghost" icon="i-lucide-ellipsis" :aria-label="`Allocation actions for ${member.email}`" />
 						</UDropdownMenu>
-					</article>
-				</div>
+					</template>
+				</UTable>
+				<UPagination
+					v-if="(members?.length ?? 0) > pagination.pageSize" :page="pagination.pageIndex + 1" :items-per-page="pagination.pageSize"
+					:total="members?.length" class="mt-4 flex justify-end" @update:page="page => pagination = { ...pagination, pageIndex: page - 1 }"
+				/>
 			</section>
 			<SettingsAllocationDialog
 				v-if="editing" :member="editing" :available="data.capacityBytes - data.allocatedBytes"
@@ -118,17 +132,3 @@ function recover(id: string) {
 	</div>
 </template>
 
-<style scoped>
-.budget-row {
-	align-items: center;
-	gap: .35rem 1rem;
-	padding: .8rem 1rem;
-}
-@container (width < 48rem) {
-	.budget-row { grid-template-columns: minmax(0, 1fr) auto; }
-	.budget-row > p { grid-column: 1; }
-}
-@container (min-width: 48rem) {
-	.budget-row { grid-template-columns: minmax(0, 2fr) 1.25fr 1.25fr .9fr 2.5rem; }
-}
-</style>
