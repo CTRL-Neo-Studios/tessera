@@ -18,12 +18,14 @@ async function setSuspended(userId: string, suspend: boolean) {
 </script>
 
 <template>
-	<section class="sheet">
-		<header class="flex flex-wrap items-center justify-between gap-3 border-b p-4">
-			<h2>Instance members <span v-if="data" class="text-muted">({{ data.total }})</span></h2>
-			<UButton to="/allocations" label="Manage allocations" trailing-icon="i-lucide-arrow-right" color="neutral" variant="outline" />
+	<section aria-labelledby="instance-members">
+		<header class="flex flex-wrap items-center gap-x-4 gap-y-3">
+			<div class="caption flex min-w-56 flex-1 items-center gap-3">
+				<i class="dia" /><h2 id="instance-members" class="caption">Instance members</h2><i class="dots" /><span v-if="data" class="text-highlighted">{{ data.total }}</span>
+			</div>
+			<UButton to="/allocations" label="Manage allocations" trailing-icon="i-lucide-arrow-right" color="neutral" variant="ghost" />
 		</header>
-		<div class="min-w-0 divide-y px-4 text-sm">
+		<div class="sheet mt-3 min-w-0 divide-y px-4 text-sm">
 			<p v-if="status === 'pending'" role="status">Loading members…</p>
 			<p v-else-if="status === 'error'" role="alert">Could not load members. <UButton variant="link" label="Retry" @click="refresh()" /></p>
 			<div v-for="member in data?.users" :key="member.id" class="flex items-center justify-between gap-3 py-3">

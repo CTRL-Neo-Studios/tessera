@@ -22,7 +22,7 @@ s3 =
 </script>
 
 <template>
-	<details class="min-w-0 border-y py-3 text-sm wrap-anywhere">
+	<details class="min-w-0 text-sm wrap-anywhere">
 		<summary class="cursor-pointer font-semibold text-highlighted">S3 client settings · SDK and CLI</summary>
 		<div class="mt-4 space-y-4">
 			<p>Use path-style addressing and SigV4. For a restricted key, start object names and listing prefixes with its exact prefix.</p>

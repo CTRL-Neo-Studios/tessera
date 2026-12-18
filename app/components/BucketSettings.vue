@@ -40,7 +40,7 @@ async function save() {
 		<UFormField label="Bucket name" name="name" help="3–63 lowercase letters, numbers, dots or hyphens. Start and end with a letter or number.">
 			<UInput v-model.trim="name" required minlength="3" maxlength="63" autocapitalize="none" :spellcheck="false" class="w-full font-mono" size="lg" />
 		</UFormField>
-		<p v-if="bucket && name !== bucket.name" class="border-s-2 border-primary ps-3">Anyone using the old name will need the new one.</p>
+		<p v-if="bucket && name !== bucket.name" class="callout">Anyone using the old name will need the new one.</p>
 		<StorageAmount v-model="quota" label="Bucket quota" />
 	</StorageDialog>
 </template>

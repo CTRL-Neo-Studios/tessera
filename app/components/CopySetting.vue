@@ -27,7 +27,7 @@ async function copy() {
 			<UButton :label="copied ? 'Copied' : 'Copy'" :aria-label="`Copy ${label}`" :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'" class="w-20 justify-center" color="neutral" variant="outline" size="sm" @click="copy" />
 			<span role="status" class="sr-only">{{ copied ? `${label} copied` : '' }}</span>
 		</div>
-		<code v-if="visible" class="block border bg-muted p-3 text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap select-all">{{ value }}</code>
-		<p v-else class="border bg-muted p-3 text-xs text-muted">Hidden · Copy directly or show to select</p>
+		<code v-if="visible" class="block bg-muted p-3 text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap select-all">{{ value }}</code>
+		<p v-else class="bg-muted p-3 text-xs text-muted">Hidden · Copy directly or show to select</p>
 	</div>
 </template>

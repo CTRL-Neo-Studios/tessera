@@ -117,7 +117,7 @@ watch([mounted, download, type, () => props.file.size, () => props.file.etag], a
 				<p v-if="message" role="status" class="text-muted">{{ message }}</p>
 				<canvas v-if="image" v-show="!message" ref="canvas" role="img" :aria-label="`Preview of ${file.key}`" class="max-h-80 max-w-full object-contain" />
 				<template v-else-if="!message">
-					<pre tabindex="0" aria-label="Text preview" class="max-h-80 overflow-auto bg-default p-3 text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap">{{ text }}</pre>
+					<pre tabindex="0" aria-label="Text preview" class="max-h-80 overflow-auto bg-muted p-3 text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap">{{ text }}</pre>
 					<p v-if="file.size > textLimit" class="text-muted">Showing the first {{ storageSize(textLimit) }}. Download for the full text.</p>
 				</template>
 			</div>

@@ -26,13 +26,24 @@
 	--color-carbon-800: #333330;
 	--color-carbon-900: #272725;
 	--color-carbon-950: #1d1d1c;
+	/* nothing moves linearly: settle for surfaces and fills, overshoot for small mechanical parts */
+	--ease-settle: cubic-bezier(.16, 1, .3, 1);
+	--ease-overshoot: cubic-bezier(.3, 1.6, .4, 1);
+}
+
+:root {
+	--ui-radius: 0rem;
+	--ui-header-height: 3.75rem;
+	/* The one loud surface, the same in both themes: deep alizarin under paper-white type (5.2:1). */
+	--slab: var(--color-crimson-600);
+	--slab-ink: var(--color-carbon-50);
+	--slab-deep: var(--color-crimson-800);
+	--cut: 10px;
 }
 
 :root, .light {
-	--ui-radius: .3rem;
-	--ui-header-height: 3.75rem;
 	--ui-bg: #fff;
-	--canvas: var(--color-carbon-50);
+	--canvas: var(--color-carbon-100);
 	--ui-bg-muted: var(--color-carbon-100);
 	--ui-bg-elevated: var(--color-carbon-100);
 	--ui-bg-inverted: var(--color-carbon-950);
@@ -74,22 +85,88 @@
 
 @layer components {
 	.workspace { @apply min-h-0 flex-1 overflow-auto bg-(--canvas) p-4 text-sm tabular-nums sm:p-6; }
-	.sheet { @apply min-w-0 rounded-lg border bg-default; }
-	.caption { @apply text-xs font-medium text-muted; }
+	/* the navbar floats over the top of the scroll area, so content starts below it */
+	.workspace { padding-top: calc(var(--ui-header-height) + 1rem); }
+	/* flat panels with cut corners; where four meet, the canvas shows through as a diamond */
+	.notched, .sheet, .settings-section { clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, var(--cut) 100%, 0 calc(100% - var(--cut)), 0 var(--cut)); }
+	.sheet { @apply min-w-0 bg-default; }
+	.caption, .list-heading { font: 500 .7rem/1.5 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ui-text-muted); }
+	/* caption-row marks: a diamond locates the section, a dotted leader ties its title to its figure */
+	.dia { flex: none; width: .5rem; height: .5rem; border: 1px solid currentColor; rotate: 45deg; }
+	.dots { flex: 1; min-width: 1rem; height: 10px; background: radial-gradient(circle, currentColor .8px, transparent 1px) 0 0 / 6px 5px; opacity: .5; }
+	/* a drawing surface: dot grid with registration corners */
+	.plate { position: relative; background-image: radial-gradient(color-mix(in srgb, currentColor 22%, transparent) .7px, transparent .9px); background-size: 12px 12px; }
+	.plate::before {
+		content: ''; position: absolute; inset: .75rem; border: 1px solid; pointer-events: none; opacity: .7;
+		--ends: black 9px, transparent 9px calc(100% - 9px), black 0;
+		mask: linear-gradient(to right, var(--ends)) intersect, linear-gradient(var(--ends));
+	}
+	/* a line of type behind a mask; it rises once when it arrives */
+	.rise { display: inline-block; overflow: hidden; vertical-align: bottom; }
+	.rise > span { display: inline-block; animation: rise .9s var(--ease-settle) both; }
+	@keyframes rise { from { translate: 0 105%; } }
 	@media (pointer: coarse) {
 		button, a[data-slot=link] { min-height: 2.5rem; }
 	}
-	.settings-section { @apply grid min-w-0 gap-3 border-t p-5 sm:gap-6 sm:p-6 lg:grid-cols-[12rem_minmax(0,1fr)]; }
-	.list-heading { @apply bg-muted/60 text-xs font-medium text-muted; }
+	.settings-section { @apply grid min-w-0 gap-3 bg-default p-5 sm:gap-6 sm:p-6 lg:grid-cols-[12rem_minmax(0,1fr)]; }
+	/* alert text is a tinted block, never a bar beside the words */
+	.callout { padding: .75rem 1rem; background: color-mix(in srgb, var(--ui-primary) 12%, transparent); }
+	.list-heading { @apply bg-muted/60; }
 }
 
 :is(input, textarea, [role=combobox]).ring-default { --tw-ring-color: var(--ui-border-accented); }
 [role=alert] { color: var(--ui-error); }
-.action { background: var(--ui-primary); color: var(--ui-text-inverted); }
-.action:enabled:hover { background: color-mix(in srgb, var(--ui-primary) 80%, var(--ui-bg-inverted)); }
-.action:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
+
+/* The navbar is not a layout region: no fill, no line. Two stacked blurs and a canvas tint, each fading downward,
+   so nothing shows at rest and content blurs and dims progressively as it scrolls beneath. */
+.navbar { position: absolute; inset: 0 0 auto; z-index: 20; isolation: isolate; border: 0; }
+.navbar::before, .navbar::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.navbar::before {
+	bottom: -.75rem; backdrop-filter: blur(3px); mask: linear-gradient(#000 45%, transparent);
+	background: linear-gradient(color-mix(in srgb, var(--canvas) 88%, transparent) 35%, transparent);
+}
+.navbar::after { backdrop-filter: blur(14px); mask: linear-gradient(#000 40%, transparent); }
+/* a page with a right sidebar (the file inspector): the navbar belongs to the middle column only */
+@media (min-width: 80rem) {
+	.navbar:has(~ main > aside) { right: 23rem; }
+}
+
+/* Sidebar: the current page carries a crimson edge that grows in; icons lean toward the pointer. */
+.nav [data-slot=link]::after {
+	content: ''; position: absolute; inset-block: .2rem; inset-inline-start: 0; width: 3px;
+	background: var(--slab); scale: 1 0; transition: scale .5s var(--ease-overshoot);
+}
+.nav [data-slot=link][data-active]::after { scale: 1; }
+.nav [data-slot=linkLeadingIcon] { transition: translate .5s var(--ease-overshoot), color .2s; }
+.nav [data-slot=link]:is(:hover, :focus-visible) [data-slot=linkLeadingIcon] { translate: .2rem 0; }
+
+/* The primary action: a cut corner, and ink that sweeps across from the left on hover or focus. */
+.action {
+	--a-bg: var(--slab); --a-ink: var(--slab-ink); --a-sweep: var(--ui-bg-inverted); --a-sweep-ink: var(--ui-text-inverted);
+	position: relative; isolation: isolate; overflow: hidden;
+	background: var(--a-bg); color: var(--a-ink);
+	clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+}
+.action::before {
+	content: ''; position: absolute; inset: 0 -30%; z-index: -1; background: var(--a-sweep);
+	transform: skewX(-24deg) scaleX(0); transform-origin: 0 50%;
+}
+.action:enabled:hover, .action:focus-visible { background: var(--a-bg); color: var(--a-sweep-ink); }
+.action:enabled:hover::before, .action:focus-visible::before { transform: skewX(-24deg) scaleX(1); }
+/* the cut corner would clip an outline, so the ring sits inside */
+.action:focus-visible { outline: none; }
+.action:focus-visible::after { content: ''; position: absolute; inset: 3px; border: 2px solid currentColor; pointer-events: none; }
+
 @media (prefers-reduced-motion: no-preference) {
-	.action { transition: background-color 160ms cubic-bezier(.16, 1, .3, 1); }
+	/* every button gives under the finger and springs back on release */
+	button[data-slot=base], a[data-slot=base] { transition: color .2s, background-color .2s, box-shadow .2s, scale .5s var(--ease-overshoot); }
+	:is(button:enabled, a)[data-slot=base]:active { scale: .96; transition-duration: .09s; }
+	button.action { transition: color .3s var(--ease-settle) .08s, scale .5s var(--ease-overshoot); }
+	.action::before { transition: transform .55s var(--ease-settle); }
+	.action [data-slot=leadingIcon], .action [data-slot=trailingIcon] { transition: rotate .6s var(--ease-overshoot), translate .6s var(--ease-overshoot); }
+	.action:enabled:hover [data-slot=leadingIcon][class*=plus] { rotate: 90deg; }
+	.action:enabled:hover [data-slot=leadingIcon][class*=upload] { translate: 0 -.2rem; }
+	.action:enabled:hover [data-slot=trailingIcon] { translate: .25rem 0; }
 }
 @media (prefers-reduced-motion: reduce) {
 	*, *::before, *::after { transition-duration: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }

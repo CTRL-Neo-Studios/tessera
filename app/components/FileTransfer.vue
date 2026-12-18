@@ -180,7 +180,7 @@ async function upload() {
 					<UFormField name="key" label="Object key" help="Use / to create a folder, for example photos/cover.jpg.">
 						<UInput v-model="key" class="w-full font-mono" size="lg" required :disabled="!file" autocomplete="off" autocapitalize="off" :spellcheck="false" />
 					</UFormField>
-					<div v-if="conflict" class="space-y-3 border-s-2 border-primary bg-muted p-4">
+					<div v-if="conflict" class="callout space-y-3">
 						<p role="alert">A file already exists at <bdi class="font-mono whitespace-pre-wrap">{{ key }}</bdi>. Change the key or confirm replacement.</p>
 						<UCheckbox v-model="replace" label="Replace the current file at this key" />
 					</div>

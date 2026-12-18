@@ -82,8 +82,8 @@ watch(() => bucket.value?.role, () => { panel.value = undefined })
 </script>
 
 <template>
-	<main class="relative flex min-h-0 flex-1 bg-default text-sm tabular-nums">
-		<div class="flex min-w-0 flex-1 flex-col overflow-auto" :class="{ 'max-xl:invisible': detail }">
+	<main class="relative flex min-h-0 flex-1 bg-(--canvas) text-sm tabular-nums">
+		<div class="flex min-w-0 flex-1 flex-col overflow-auto pt-(--ui-header-height)" :class="{ 'max-xl:invisible': detail }">
 			<p v-if="error" role="alert" class="p-5">
 				<UButton to="/buckets" icon="i-lucide-arrow-left" label="Buckets" color="neutral" variant="link" />
 				{{ [401, 403, 404].includes(error.statusCode ?? 0) ? 'This bucket is no longer available to you. Check your account or ask the owner for access.' : 'Could not load files. Check the prefix and your connection.' }}
@@ -92,7 +92,7 @@ watch(() => bucket.value?.role, () => { panel.value = undefined })
 			</p>
 			<p v-else-if="!bucket || !data" role="status" class="p-5">Loading files…</p>
 			<template v-else>
-				<header class="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-6">
+				<header class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
 					<div class="min-w-0">
 						<h2 ref="heading" tabindex="-1" class="flex items-center gap-2 wrap-anywhere">
 							<UButton to="/buckets" icon="i-lucide-arrow-left" aria-label="All buckets" color="neutral" variant="ghost" class="-ms-2 shrink-0" />{{ bucket.name }}
@@ -103,11 +103,11 @@ watch(() => bucket.value?.role, () => { panel.value = undefined })
 					</div>
 					<div class="flex flex-wrap items-center gap-2 max-sm:[&>button:not(.action)_[data-slot=leadingIcon]]:hidden">
 						<UButton v-if="manager" label="Sharing" icon="i-lucide-users" color="neutral" variant="outline" :aria-expanded="panel === 'members'" @click="panel = panel === 'members' ? undefined : 'members'" />
+						<InvalidKeys v-if="bucket.invalidKeyCount" :count="bucket.invalidKeyCount" @review="panel = 'keys'" />
 						<UButton label="Access keys" icon="i-lucide-key-round" color="neutral" variant="outline" :aria-expanded="panel === 'keys'" @click="panel = panel === 'keys' ? undefined : 'keys'" />
 						<FileTransfer v-if="bucket.role !== 'viewer'" :bucket-id="id" :prefix="prefix" @changed="refresh()" />
 					</div>
 				</header>
-				<p v-if="bucket.invalidKeyCount" class="mx-4 mt-3 border-s-2 border-error ps-3 text-sm">Review {{ bucket.invalidKeyCount }} invalid {{ bucket.invalidKeyCount === 1 ? 'key' : 'keys' }} under Access keys.</p>
 				<UModal :open="!!panel" :title="bucket.name" :ui="{ content: 'max-w-3xl', wrapper: 'min-w-0 wrap-anywhere' }" @update:open="panel = undefined">
 					<template #body>
 						<BucketKeys v-if="panel === 'keys'" :bucket="bucket" :self="data.self" @saved="refresh()" />
@@ -133,7 +133,7 @@ watch(() => bucket.value?.role, () => { panel.value = undefined })
 				</div>
 				<p v-if="search" class="mb-3 px-4 wrap-anywhere sm:px-6">Keys starting with <code class="whitespace-pre-wrap">{{ prefix + search }}</code> <UButton :to="location(prefix)" variant="link" label="Clear search" /></p>
 				<p v-if="!page" role="status" class="p-4">Loading files…</p>
-				<section v-else :key="request" ref="rows" aria-label="Bucket contents" :aria-busy="status === 'pending'" class="@container min-h-44 flex-1 overflow-auto border-y">
+				<section v-else :key="request" ref="rows" aria-label="Bucket contents" :aria-busy="status === 'pending'" class="sheet @container mx-4 min-h-44 flex-1 overflow-auto sm:mx-6">
 					<div class="file-row caption sticky top-0 z-10 bg-muted py-2" aria-hidden="true">
 						<span>Name</span><span class="hidden @lg:block">Modified · UTC</span><span class="text-end">Size</span>
 					</div>
@@ -160,7 +160,7 @@ watch(() => bucket.value?.role, () => { panel.value = undefined })
 				</footer>
 			</template>
 		</div>
-		<aside v-if="detail && data && !error" ref="inspector" tabindex="-1" aria-label="Selected file" class="absolute inset-0 overflow-auto border-s bg-(--canvas) outline-none xl:static xl:w-[23rem]" @keydown.esc="closeFile">
+		<aside v-if="detail && data && !error" ref="inspector" tabindex="-1" aria-label="Selected file" class="absolute inset-0 overflow-auto bg-(--canvas) pt-(--ui-header-height) outline-none xl:static xl:w-[23rem] xl:bg-default xl:pt-0" @keydown.esc="closeFile">
 			<FileDetails :key="detail.key + ':' + detail.etag" :bucket-id="id" :file="detail" :can-delete="manager" @close="closeFile" @changed="changed">
 				<FileShare :bucket-id="id" :self="data.self" :file="detail" @keys="panel = 'keys'" @changed="refresh()" />
 			</FileDetails>

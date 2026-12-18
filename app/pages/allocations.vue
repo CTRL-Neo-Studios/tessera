@@ -13,6 +13,10 @@ const budget = ref('')
 const limit = ref(0)
 const recipient = ref('')
 const emails = computed(() => new Map(data.value?.members.map(member => [member.userId, member.email])))
+// the member under the pointer or focus; their share lights on the capacity map
+const hot = ref('')
+const shares = computed(() => data.value?.members.filter(member => member.budgetBytes)
+	.map(member => ({ id: member.userId, label: member.email, size: member.budgetBytes, used: member.allocatedBytes })) ?? [])
 const grants = [
 	{ field: 'canCreate', permission: 'buckets.create', label: 'Create buckets', detail: 'Creation also requires a budget and a free bucket slot. Revoking permission leaves existing buckets in place.' },
 	{ field: 'canAllocate', permission: 'allocations.manage', label: 'Manage allocations', detail: 'This lets the member see all member budgets and set limits for other accounts. It does not grant access to bucket contents.' },
@@ -38,10 +42,10 @@ function recover(id: string) {
 </script>
 
 <template>
-	<main class="workspace space-y-4">
+	<main class="workspace">
 		<p v-if="error" role="alert">Could not load allocations. <UButton label="Retry" variant="link" @click="refresh()" /></p>
 		<template v-else-if="data">
-			<StorageSummary title="Instance capacity" :total="data.capacityBytes" :allocated="data.allocatedBytes">
+			<StorageSummary v-model:hot="hot" title="Instance capacity" unit="member" :total="data.capacityBytes" :allocated="data.allocatedBytes" :segments="shares">
 				<template v-if="data.operator" #actions>
 					<StorageDialog
 						title="Set capacity" submit="Save capacity" success="Capacity saved"
@@ -54,17 +58,19 @@ function recover(id: string) {
 					</StorageDialog>
 				</template>
 			</StorageSummary>
-			<section class="sheet @container">
-				<div class="flex flex-wrap items-center justify-between gap-3 p-4">
-					<h2>Member budgets</h2>
+			<section class="@container mt-8 sm:mt-10" aria-labelledby="member-budgets">
+				<header class="flex flex-wrap items-center gap-x-4 gap-y-3">
+					<div class="caption flex min-w-56 flex-1 items-center gap-3">
+						<i class="dia" /><h2 id="member-budgets" class="caption">Member budgets</h2><i class="dots" /><span class="text-highlighted">{{ data.members.length }}</span>
+					</div>
 					<UInput v-model.trim="filter" type="search" icon="i-lucide-search" placeholder="Filter by email" aria-label="Filter by email" />
-				</div>
-				<div class="min-w-0 divide-y">
+				</header>
+				<div class="sheet mt-3 min-w-0 divide-y">
 					<div class="budget-row list-heading hidden @3xl:grid" aria-hidden="true">
 						<span>Member</span><span>Allocated / budget</span><span>Slots used</span><span>Permissions</span>
 					</div>
 					<p v-if="!members?.length" class="p-5 text-muted">No matching members.</p>
-					<article v-for="member in members" :key="member.userId">
+					<article v-for="member in members" :key="member.userId" :class="{ 'bg-muted/60': hot === member.userId }" @pointerenter="hot = member.userId" @pointerleave="hot = ''" @focusin="hot = member.userId" @focusout="hot = ''">
 						<div class="budget-row grid wrap-anywhere" :class="{ 'bg-muted': expanded === member.userId }">
 							<h3 class="font-medium text-highlighted">{{ member.email }} <span v-if="member.suspended" class="text-error">Suspended</span></h3>
 							<p>{{ storageSize(member.allocatedBytes) }} / {{ storageSize(member.budgetBytes) }}<span class="@3xl:sr-only"> allocated</span></p>
@@ -72,12 +78,12 @@ function recover(id: string) {
 							<p class="text-muted">{{ member.canCreate ? 'Can create buckets' : 'Cannot create buckets' }}{{ member.canAllocate ? ' · Manages allocations' : '' }}</p>
 							<span v-if="member.userId === user?.id" class="caption">You</span>
 							<UButton
-								v-else color="neutral" variant="outline" label="Manage" :aria-expanded="expanded === member.userId"
+								v-else color="neutral" variant="ghost" label="Manage" :aria-expanded="expanded === member.userId"
 								:trailing-icon="expanded === member.userId ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
 								@click="expanded = expanded === member.userId ? '' : member.userId"
 							/>
 						</div>
-						<div v-if="expanded === member.userId" class="space-y-4 border-s-2 border-primary bg-muted p-4">
+						<div v-if="expanded === member.userId" class="space-y-4 bg-muted p-4">
 							<StorageDialog
 								title="Edit allocation" submit="Save allocation" success="Allocation saved"
 								:description="`${member.email} can have up to ${storageSize(data.capacityBytes - data.allocatedBytes + member.budgetBytes)}. The budget and slot limit must cover all existing buckets.`"
@@ -108,7 +114,7 @@ function recover(id: string) {
 					</article>
 				</div>
 			</section>
-			<section v-if="data.operator && data.recovery.length" class="sheet grid gap-4 p-5 sm:grid-cols-[1fr_2fr] sm:gap-6">
+			<section v-if="data.operator && data.recovery.length" class="sheet mt-4 grid gap-4 p-5 sm:grid-cols-[1fr_2fr] sm:gap-6">
 				<h2>Suspended owners</h2>
 				<div class="min-w-0 divide-y text-sm">
 					<div v-for="bucket in data.recovery" :key="bucket.id" class="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0">

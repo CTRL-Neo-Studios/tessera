@@ -14,7 +14,7 @@ const pages = computed(() => [
 ])
 const buckets = computed(() => directory.value?.buckets.map(bucket => ({
 	label: bucket.name, to: `/files/${bucket.id}`, icon: 'i-lucide-database',
-	badge: bucket.invalidKeyCount ? { label: `${bucket.invalidKeyCount} invalid`, color: 'error' as const } : undefined,
+	badge: bucket.invalidKeyCount ? { label: `${bucket.invalidKeyCount} invalid`, color: 'error' as const, variant: 'soft' as const } : undefined,
 })) ?? [])
 const groups = computed(() => [
 	{ id: 'pages', label: 'Go to', items: [...pages.value, { label: 'Account', icon: 'i-lucide-user', to: '/account' }] },
@@ -46,7 +46,7 @@ async function logout() {
 	<UDashboardGroup unit="rem" storage-key="tessera">
 		<UDashboardSidebar
 			id="workspace" v-model:open="open" collapsible resizable :default-size="16" :min-size="13" :max-size="22" :collapsed-size="4.5"
-			class="bg-default" :ui="{ header: 'px-3', body: 'px-3', footer: 'border-t p-3 flex-wrap' }"
+			class="bg-default" :ui="{ root: 'border-e-0', header: 'px-3', body: 'px-3', footer: 'p-3 flex-wrap' }"
 		>
 			<template #header="{ collapsed }">
 				<NuxtLink to="/buckets" class="flex min-w-0" :class="{ 'mx-auto': collapsed }" @click="open = false">
@@ -55,15 +55,15 @@ async function logout() {
 			</template>
 			<template #default="{ collapsed }">
 				<UDashboardSearchButton :collapsed="collapsed" label="Quick search" class="justify-start" />
-				<UNavigationMenu :items="pages" :collapsed="collapsed" orientation="vertical" tooltip aria-label="Workspace">
+				<UNavigationMenu :items="pages" :collapsed="collapsed" orientation="vertical" tooltip aria-label="Workspace" class="nav">
 					<template v-if="collapsed" #item-leading="{ item }">
 						<UIcon :name="item.icon" class="size-5" />
 						<span class="sr-only">{{ item.label }}</span>
 					</template>
 				</UNavigationMenu>
-				<div v-if="buckets.length && !collapsed" class="min-w-0 border-t pt-4">
-					<p class="caption mb-2 px-2">Open bucket</p>
-					<UNavigationMenu :items="buckets" orientation="vertical" aria-label="Open bucket" color="neutral" />
+				<div v-if="buckets.length && !collapsed" class="min-w-0 pt-2">
+					<p class="caption mb-2 flex items-center gap-2 px-2"><i class="dia" />Open bucket</p>
+					<UNavigationMenu :items="buckets" orientation="vertical" aria-label="Open bucket" color="neutral" class="nav" />
 				</div>
 			</template>
 			<template #footer="{ collapsed }">
@@ -82,7 +82,7 @@ async function logout() {
 		</UDashboardSidebar>
 		<UDashboardSearch :groups="groups" :search-delay="0" placeholder="Find a bucket or page…" />
 		<UDashboardPanel>
-			<UDashboardNavbar class="bg-default" :title="title">
+			<UDashboardNavbar class="navbar" :title="title" :ui="{ title: 'text-lg tracking-tight' }">
 				<template #leading><UDashboardSidebarCollapse /></template>
 				<template #right>
 					<UDashboardSearchButton collapsed variant="ghost" class="lg:hidden" aria-label="Quick search" />

@@ -80,13 +80,13 @@ async function submit(action: keyof typeof labels | 'passkey') {
 			<TesseraLogo />
 			<UColorModeButton size="lg" />
 		</header>
-		<div class="layers hidden border-e bg-(--canvas) lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:grid lg:place-items-center">
+		<div class="layers hidden bg-(--canvas) lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:grid lg:place-items-center">
 			<StorageLayers class="w-4/5 max-w-xl" />
 		</div>
 		<section class="mx-auto w-full max-w-[27rem] self-center px-6 pt-8 pb-24 lg:col-start-2">
 			<h1 class="mb-7 text-3xl">{{ labels[mode] }}</h1>
 			<p v-if="loadError" role="alert" class="mb-5 text-sm">Account options could not load. Reload to try again.</p>
-			<p v-if="notice" role="status" class="mb-5 border-s-2 border-primary ps-3 text-sm">{{ notice }}</p>
+			<p v-if="notice" role="status" class="callout mb-5 text-sm">{{ notice }}</p>
 			<form method="post" class="space-y-5" :aria-busy="!!pending" @submit.prevent="submit(mode)">
 				<UFormField v-if="mode === 'register'" label="Name" name="name">
 					<UInput v-model.trim="name" required autocomplete="name" maxlength="100" class="w-full" size="xl" />

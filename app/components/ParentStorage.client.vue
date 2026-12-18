@@ -108,7 +108,7 @@ async function run(task: 'cleanup' | 'reconcile') {
 					<p v-else-if="task.last?.outcome === 'warning'" role="alert" class="text-primary">Review the reported issues before running maintenance again.</p>
 					<p v-if="task.stale" role="alert" class="text-primary">No recent scheduled run. Check the scheduler and run manually.</p>
 				</div>
-				<details class="border-t pt-3">
+				<details>
 					<summary class="cursor-pointer">Recent audit events ({{ status.recent.length }})</summary>
 					<p v-if="!status.recent.length" class="pt-2 text-muted">No storage events recorded.</p>
 					<ol class="divide-y">

@@ -22,7 +22,7 @@ defineExpose({ isReady })
 <template>
 	<p v-if="error" role="alert">Could not check affected keys. <UButton variant="link" label="Retry" @click="execute()" /></p>
 	<p v-else-if="!isReady" role="status">Checking affected keys…</p>
-	<div v-else-if="affected?.length" class="space-y-3 border-s-2 border-primary ps-3">
+	<div v-else-if="affected?.length" class="callout space-y-3">
 		<p class="font-semibold text-primary" role="alert">These access keys will stop working permanently</p>
 		<ul class="space-y-2">
 			<li v-for="key in affected" :key="key.accessKeyId">

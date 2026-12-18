@@ -87,7 +87,7 @@ onScopeDispose(clear)
 </script>
 
 <template>
-	<div class="space-y-4 border-s-2 border-primary bg-muted/50 p-4 text-sm wrap-anywhere sm:p-5">
+	<div class="space-y-4 bg-muted/50 p-4 text-sm wrap-anywhere sm:p-5">
 		<p v-if="error" role="alert">Could not load access keys. <UButton label="Retry" variant="link" @click="load()" /></p>
 		<p v-else-if="!data" role="status">Loading access keys…</p>
 		<template v-else>
@@ -137,7 +137,7 @@ onScopeDispose(clear)
 			>
 				<template #body>
 					<div v-if="credential" class="space-y-4 text-sm">
-						<p ref="notice" tabindex="-1" class="border-s-2 border-primary ps-3">Save the secret in a password or secret manager now. You cannot see it again after closing. Clear your clipboard after use.</p>
+						<p ref="notice" tabindex="-1" class="callout">Save the secret in a password or secret manager now. You cannot see it again after closing. Clear your clipboard after use.</p>
 						<CopySetting label="Access key ID" :value="credential.accessKeyId" />
 						<CopySetting label="Secret access key" :value="credential.secretAccessKey" secret />
 						<S3Settings :bucket="bucket.name" :endpoint="data.endpoint" :region="data.region" />
@@ -145,7 +145,7 @@ onScopeDispose(clear)
 					</div>
 					<form v-else class="space-y-5 text-sm wrap-anywhere" :aria-busy="pending" @submit.prevent="save">
 						<fieldset :disabled="pending" class="min-w-0 space-y-4">
-							<p v-if="rotating && source" class="border-s-2 border-primary ps-3">Rotating <bdi>{{ source.label }}</bdi> ({{ source.accessKeyId }}, last used: {{ keyDate(source.lastUsedAt) }}) immediately revokes the old key and its signed links. For uninterrupted access, cancel, create a separate key and update clients before revoking.</p>
+							<p v-if="rotating && source" class="callout">Rotating <bdi>{{ source.label }}</bdi> ({{ source.accessKeyId }}, last used: {{ keyDate(source.lastUsedAt) }}) immediately revokes the old key and its signed links. For uninterrupted access, cancel, create a separate key and update clients before revoking.</p>
 							<p v-else>Only you will own this key. It stops working if you lose access to this bucket. The secret is shown once.</p>
 							<UFormField label="Key name" name="label">
 								<UInput v-model.trim="label" required pattern=".*\S.*" maxlength="100" placeholder="Backup service" class="w-full" size="lg" />
