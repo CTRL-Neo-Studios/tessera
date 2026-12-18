@@ -1,23 +1,18 @@
 <script setup lang="ts">
 const props = defineProps<{ bucketId: string, self: string, file: { key: string, checksum: string } }>()
-const emit = defineEmits<{ keys: [], changed: [] }>()
-const open = ref(false)
+const emit = defineEmits<{ keys: [], changed: [], close: [] }>()
+const open = ref(true)
 const selected = ref('')
 const pending = ref(false)
 const failure = ref('')
 const result = shallowRef<{ url: string, expiresAt: string }>()
-const { state, error, execute } = useAsyncState(() => $fetch(`/api/v1/buckets/${props.bucketId}/keys`), null, { immediate: false })
+const { state, error, execute } = useAsyncState(() => $fetch(`/api/v1/buckets/${props.bucketId}/keys`), null)
 const choices = computed(() => state.value?.keys.filter(item => item.userId === props.self && !item.reason
 	&& item.operations.includes('read') && props.file.key.startsWith(item.prefix))
 	.map(item => ({ value: item.accessKeyId, label: `${item.label} · ${item.accessKeyId.slice(-6)}` })) ?? [])
 
-watch(open, async (value) => {
-	result.value = undefined
-	failure.value = selected.value = ''
-	if (value) await execute()
-})
 watch(choices, items => { selected.value = items[0]?.value ?? '' })
-useEventListener('pagehide', () => { open.value = false })
+useEventListener('pagehide', () => { result.value = undefined; open.value = false })
 
 async function create() {
 	if (pending.value || !selected.value) return
@@ -38,8 +33,7 @@ async function create() {
 </script>
 
 <template>
-	<UModal v-model:open="open" title="Share download" description="Anyone with the link can download this file for up to 15 minutes, without signing in." :dismissible="!pending" :close="!pending">
-		<UButton label="Share link" icon="i-lucide-link" color="neutral" variant="outline" />
+	<UModal v-model:open="open" title="Share download" description="Anyone with the link can download this file for up to 15 minutes, without signing in." :dismissible="!pending" :close="!pending" @after:leave="emit('close')">
 		<template #body>
 			<div class="space-y-4 text-sm">
 				<code class="block wrap-anywhere whitespace-pre-wrap">{{ file.key }}</code>

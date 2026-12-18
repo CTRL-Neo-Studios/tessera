@@ -2,8 +2,7 @@
 import type { BreadcrumbItem, DropdownMenuItem } from '@nuxt/ui'
 
 const route = useRoute()
-const toast = useToast()
-const { copy } = useClipboard({ legacy: true })
+const copyAction = useCopyAction()
 const { data: directory } = useBucketDirectory()
 const id = computed(() => String(route.params.id))
 const bucket = computed(() => directory.value?.buckets.find(item => item.id === id.value))
@@ -41,16 +40,7 @@ const actions = computed<DropdownMenuItem[][]>(() => [
 		...(manager.value ? [{ label: 'Sharing', icon: 'i-lucide-users', ...tab('sharing') }] : []),
 		{ label: 'Access keys', icon: 'i-lucide-key-round', ...tab('keys') },
 	],
-	[{
-		label: 'Copy bucket name', icon: 'i-lucide-copy', onSelect: async () => {
-			try {
-				await copy(bucket.value!.name)
-				toast.add({ title: 'Bucket name copied', duration: 2000 })
-			} catch {
-				toast.add({ title: 'Clipboard unavailable', color: 'error' })
-			}
-		},
-	}],
+	[copyAction('bucket name', bucket.value?.name ?? '')],
 ])
 </script>
 

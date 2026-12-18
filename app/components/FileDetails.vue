@@ -1,6 +1,6 @@
 <script setup lang="ts">
 const props = defineProps<{
-	bucketId: string
+	download: string
 	file: {
 		key: string
 		size: number
@@ -10,12 +10,9 @@ const props = defineProps<{
 		createdAt: string
 		metadata: Record<string, string>
 	}
-	canDelete: boolean
 }>()
 const emit = defineEmits<{ close: [], changed: [] }>()
 const toast = useToast()
-const path = computed(() => `/api/v1/buckets/${props.bucketId}/object` as const)
-const download = computed(() => `${path.value}?${new URLSearchParams({ key: props.file.key })}`)
 const type = computed(() => props.file.contentType.split(';', 1)[0]!.trim().toLowerCase())
 const image = computed(() => ['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(type.value))
 const textLimit = 32_000
@@ -38,16 +35,7 @@ function stale() {
 	emit('changed')
 }
 
-function remove() {
-	return $fetch(path.value, {
-		method: 'DELETE', body: { key: props.file.key }, headers: { 'If-Match': props.file.etag },
-		onResponseError({ response }) {
-			if ([401, 403, 404, 412].includes(response.status)) stale()
-		},
-	})
-}
-
-watch([mounted, download, type, () => props.file.size, () => props.file.etag], async ([ready, url, mime, size, etag], _, onCleanup) => {
+watch([mounted, () => props.download, type, () => props.file.size, () => props.file.etag], async ([ready, url, mime, size, etag], _, onCleanup) => {
 	if (!ready) return
 	if (!size) {
 		message.value = 'This file is empty.'
@@ -111,13 +99,6 @@ watch([mounted, download, type, () => props.file.size, () => props.file.etag], a
 		<div class="flex flex-wrap items-center gap-2">
 			<UButton :href="download" external no-prefetch download label="Download" icon="i-lucide-download" color="neutral" />
 			<slot />
-			<StorageDialog
-				v-if="canDelete" title="Delete file?" submit="Delete file" success="File deleted"
-				description="This permanently deletes the file for everyone. You cannot undo this." :save="remove" @saved="emit('changed')"
-			>
-				<template #trigger><UButton label="Delete file" icon="i-lucide-trash-2" variant="link" /></template>
-				<code class="block bg-muted p-3 wrap-anywhere whitespace-break-spaces"><bdi>{{ file.key }}</bdi></code>
-			</StorageDialog>
 		</div>
 		<section class="sheet" aria-labelledby="preview-heading">
 			<h4 id="preview-heading" class="list-heading px-4 py-2">Preview</h4>

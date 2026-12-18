@@ -9,8 +9,8 @@ const props = defineProps<{
 	success: string
 	save: () => Promise<unknown>
 }>()
-const emit = defineEmits<{ open: [], saved: [] }>()
-const open = ref(false)
+const emit = defineEmits<{ open: [], saved: [], close: [] }>()
+const open = ref(!useSlots().trigger)
 const pending = ref(false)
 const error = ref('')
 const toast = useToast()
@@ -26,8 +26,8 @@ function toggle(value: boolean) {
 	open.value = value
 }
 
-async function save() {
-	if (pending.value || checkingKeys.value) return
+async function submitDialog() {
+	if (!open.value || pending.value || checkingKeys.value) return
 	pending.value = true
 	error.value = ''
 	try {
@@ -46,11 +46,11 @@ async function save() {
 <template>
 	<UModal
 		:open="open" :title="title" :description="description" :dismissible="!pending" :close="false"
-		scrollable :ui="{ wrapper: 'min-w-0 wrap-anywhere' }" @update:open="toggle"
+		scrollable :ui="{ wrapper: 'min-w-0 wrap-anywhere' }" @update:open="toggle" @after:leave="emit('close')"
 	>
-		<slot name="trigger" />
+		<template v-if="$slots.trigger" #default><slot name="trigger" /></template>
 		<template #body>
-			<form class="space-y-5 text-sm wrap-anywhere" :aria-busy="pending" @submit.prevent="save">
+			<form class="space-y-5 text-sm wrap-anywhere" :aria-busy="pending" @submit.prevent="submitDialog">
 				<fieldset v-if="$slots.default || keyImpact" :disabled="pending" class="min-w-0 space-y-4">
 					<slot />
 					<AffectedKeys v-if="open && keyImpact" :key="keyImpact.userId" ref="affected" :impact="keyImpact" />

@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, sql } from 'drizzle-orm'
+import { and, eq, gt, inArray, sql, type SQL } from 'drizzle-orm'
 import { db, schema } from 'hub:db'
 import type { z } from 'zod'
 import { authorize, type attributes } from './access'
@@ -133,23 +133,48 @@ export async function copyObject(parent: Parent, scope: Scope, sourceBucketId: s
 	})
 }
 
+async function removeMatching(tx: Transaction, bucketId: string, match: SQL) {
+	const removed = await tx.delete(object).where(and(eq(object.bucketId, bucketId), match)).returning({ id: object.revisionId })
+	if (!removed.length) return 0
+	const freed = await retire(tx, bucketId, removed.map(row => row.id))
+	await tx.update(bucket).set({
+		usedBytes: sql`${bucket.usedBytes} - ${freed}`,
+		objectCount: sql`${bucket.objectCount} - ${removed.length}`,
+	}).where(eq(bucket.id, bucketId))
+	return removed.length
+}
+
+export function deleteFolder(scope: Scope, prefix: string) {
+	const { bucketId } = scope
+	return db.transaction(async (tx) => {
+		await authorizeScope(tx, scope, 'delete', true)
+		const [pending] = await tx.select({ id: upload.id }).from(upload)
+			.where(and(eq(upload.bucketId, bucketId), sql`starts_with(${upload.key}, ${prefix})`)).limit(1)
+		if (pending) reject(409, 'An upload is in progress in this folder. Wait for it to finish before deleting.')
+
+		// Bound cleanup inserts without releasing the bucket lock between batches.
+		const batch = tx.select({ key: object.key }).from(object)
+			.where(and(eq(object.bucketId, bucketId), sql`starts_with(${object.key}, ${prefix})`)).limit(1000)
+		let deleted = 0
+		for (;;) {
+			const count = await removeMatching(tx, bucketId, inArray(object.key, batch))
+			deleted += count
+			if (count < 1000) return { deleted }
+		}
+	})
+}
+
 export function deleteObjects(scope: Scope, keys: string[], ifMatch?: string) {
 	const { bucketId } = scope
 	return db.transaction(async (tx) => {
-		const target = await authorizeScope(tx, scope, 'delete', true)
+		await authorizeScope(tx, scope, 'delete', true)
 		if (ifMatch !== undefined && (keys.length !== 1 || (await current(tx, bucketId, keys[0]!))?.etag !== ifMatch)) {
 			reject(412, 'File changed or removed. Refresh before deleting.')
 		}
 		const pending = await tx.select({ key: upload.key }).from(upload).where(and(eq(upload.bucketId, bucketId), inArray(upload.key, keys)))
 		const busy = new Set(pending.map(row => row.key))
 		const idleKeys = busy.size ? keys.filter(key => !busy.has(key)) : keys
-		if (!idleKeys.length) return busy
-		const removed = await tx.delete(object).where(and(eq(object.bucketId, bucketId), inArray(object.key, idleKeys)))
-			.returning({ id: object.revisionId })
-		if (removed.length) {
-			const freed = await retire(tx, bucketId, removed.map(row => row.id))
-			await tx.update(bucket).set({ usedBytes: target.usedBytes - freed, objectCount: target.objectCount - removed.length }).where(eq(bucket.id, bucketId))
-		}
+		if (idleKeys.length) await removeMatching(tx, bucketId, inArray(object.key, idleKeys))
 		return busy
 	})
 }

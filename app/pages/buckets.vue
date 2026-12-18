@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { ContextMenuItem } from '@nuxt/ui'
+
 definePageMeta({ auth: 'user', alias: '/' })
 useHead({ title: 'Buckets' })
 const { data, error, refetch: refresh } = useBucketDirectory()
@@ -8,6 +10,26 @@ const allocation = computed(() => data.value?.allocation)
 const available = computed(() => allocation.value ? allocation.value.budgetBytes - allocation.value.allocatedBytes : 0)
 const expanded = ref('')
 const recipient = ref('')
+const copyAction = useCopyAction()
+
+function bucketMenu(bucket: NonNullable<typeof buckets.value>[number]): ContextMenuItem[] {
+	const path = `/files/${bucket.id}`
+	const items: ContextMenuItem[] = [
+		{ label: 'Open bucket', icon: 'i-lucide-folder-open', to: path },
+		{ label: 'Open in new tab', icon: 'i-lucide-panels-top-left', to: path, target: '_blank' },
+		copyAction('bucket name', bucket.name),
+		{ type: 'separator' },
+		{ label: 'Access keys', icon: 'i-lucide-key-round', to: `${path}?tab=keys` },
+	]
+	if (bucket.role === 'owner' || bucket.role === 'manager') {
+		items.push({ label: 'Sharing', icon: 'i-lucide-users', to: `${path}?tab=sharing` })
+	}
+	if (bucket.role === 'owner') {
+		items.push({ label: 'Manage bucket', icon: 'i-lucide-settings', onSelect: () => { expanded.value = bucket.id } })
+	}
+	return items
+}
+
 // the bucket under the pointer or focus; its tiles light on the budget map, and tiles light their row
 const hot = ref('')
 // only owned buckets draw on the budget
@@ -76,33 +98,35 @@ function remove(id: string) {
 					:class="{ 'bg-muted/50': expanded === bucket.id, hot: hot === bucket.id }"
 					@pointerenter="hot = bucket.id" @pointerleave="hot = ''" @focusin="hot = bucket.id" @focusout="hot = ''"
 						>
-							<div class="bucket-row grid">
-								<NuxtLink :to="`/files/${bucket.id}`" class="name flex min-w-0 items-center gap-3 font-medium text-highlighted">
-									<i class="chip" /><bdi class="wrap-anywhere">{{ bucket.name }}</bdi>
-								</NuxtLink>
-								<!-- stacked layout: the warning rides beside the role so the actions keep to one line -->
-								<span class="flex items-center gap-2">
-									<span v-if="bucket.invalidKeyCount" class="@4xl:hidden"><InvalidKeys :count="bucket.invalidKeyCount" @review="navigateTo(`/files/${bucket.id}?tab=keys`)" /></span>
-									<span class="caption">{{ bucket.role }}</span>
-								</span>
-								<div class="min-w-0 space-y-1.5 wrap-anywhere">
-									<p class="font-mono text-[.8rem]" :title="storageSize(bucket.usedBytes)">{{ storageSize(bucket.usedBytes, 'compact') }} / {{ storageSize(bucket.quotaBytes) }}</p>
-									<TileMeter :size="bucket.quotaBytes" :used="bucket.usedBytes" :reserved="bucket.reservedBytes" label="Used and reserved storage" class="text-highlighted" />
-									<p class="text-xs text-muted" :title="storageSize(bucket.quotaBytes - bucket.usedBytes - bucket.reservedBytes)"><template v-if="bucket.reservedBytes">{{ storageSize(bucket.reservedBytes) }} reserved · </template>{{ storageSize(bucket.quotaBytes - bucket.usedBytes - bucket.reservedBytes, 'compact') }} free</p>
-								</div>
-								<div class="flex flex-wrap items-center gap-1 @4xl:justify-end">
-									<span v-if="bucket.invalidKeyCount" class="hidden @4xl:inline-flex"><InvalidKeys :count="bucket.invalidKeyCount" @review="navigateTo(`/files/${bucket.id}?tab=keys`)" /></span>
-									<UButton :to="`/files/${bucket.id}`" label="Files" icon="i-lucide-folder" color="neutral" variant="ghost" />
-									<UButton :to="`/files/${bucket.id}?tab=keys`" label="Access keys" icon="i-lucide-key-round" color="neutral" variant="ghost" />
-									<UButton v-if="bucket.role === 'manager'" :to="`/files/${bucket.id}?tab=sharing`" label="Sharing" icon="i-lucide-users" color="neutral" variant="ghost" />
-									<UButton
+							<UContextMenu :items="bucketMenu(bucket)">
+								<div class="bucket-row grid">
+									<NuxtLink :to="`/files/${bucket.id}`" class="name flex min-w-0 items-center gap-3 font-medium text-highlighted">
+										<i class="chip" /><bdi class="wrap-anywhere">{{ bucket.name }}</bdi>
+									</NuxtLink>
+									<!-- stacked layout: the warning rides beside the role so the actions keep to one line -->
+									<span class="flex items-center gap-2">
+										<span v-if="bucket.invalidKeyCount" class="@4xl:hidden"><InvalidKeys :count="bucket.invalidKeyCount" @review="navigateTo(`/files/${bucket.id}?tab=keys`)" /></span>
+										<span class="caption">{{ bucket.role }}</span>
+									</span>
+									<div class="min-w-0 space-y-1.5 wrap-anywhere">
+										<p class="font-mono text-[.8rem]" :title="storageSize(bucket.usedBytes)">{{ storageSize(bucket.usedBytes, 'compact') }} / {{ storageSize(bucket.quotaBytes) }}</p>
+										<TileMeter :size="bucket.quotaBytes" :used="bucket.usedBytes" :reserved="bucket.reservedBytes" label="Used and reserved storage" class="text-highlighted" />
+										<p class="text-xs text-muted" :title="storageSize(bucket.quotaBytes - bucket.usedBytes - bucket.reservedBytes)"><template v-if="bucket.reservedBytes">{{ storageSize(bucket.reservedBytes) }} reserved · </template>{{ storageSize(bucket.quotaBytes - bucket.usedBytes - bucket.reservedBytes, 'compact') }} free</p>
+									</div>
+									<div class="flex flex-wrap items-center gap-1 @4xl:justify-end">
+										<span v-if="bucket.invalidKeyCount" class="hidden @4xl:inline-flex"><InvalidKeys :count="bucket.invalidKeyCount" @review="navigateTo(`/files/${bucket.id}?tab=keys`)" /></span>
+										<UButton :to="`/files/${bucket.id}`" label="Files" icon="i-lucide-folder" color="neutral" variant="ghost" />
+										<UButton :to="`/files/${bucket.id}?tab=keys`" label="Access keys" icon="i-lucide-key-round" color="neutral" variant="ghost" />
+										<UButton v-if="bucket.role === 'manager'" :to="`/files/${bucket.id}?tab=sharing`" label="Sharing" icon="i-lucide-users" color="neutral" variant="ghost" />
+										<UButton
 								v-else-if="bucket.role === 'owner'" color="neutral" variant="ghost" label="Manage"
 								:aria-expanded="expanded === bucket.id" :trailing-icon="expanded === bucket.id ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
 								@click="expanded = expanded === bucket.id ? '' : bucket.id"
-									/>
-									<p v-else class="text-muted">{{ bucket.role === 'viewer' ? 'Read only' : 'Read and write' }}</p>
+										/>
+										<p v-else class="text-muted">{{ bucket.role === 'viewer' ? 'Read only' : 'Read and write' }}</p>
+									</div>
 								</div>
-							</div>
+							</UContextMenu>
 							<div v-if="expanded === bucket.id && bucket.role === 'owner'" class="flex flex-wrap items-start gap-3 bg-muted p-5">
 								<BucketSettings :bucket="bucket" :available="available" @saved="refresh()" />
 								<StorageDialog

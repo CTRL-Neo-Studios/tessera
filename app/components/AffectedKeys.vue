@@ -31,6 +31,6 @@ defineExpose({ isReady })
 			</li>
 		</ul>
 		<p>Applications using these keys and their signed links will fail. To avoid downtime, cancel and {{ impact.userId ? 'have a remaining member create replacements under Buckets → Access keys' : 'move clients to another bucket with new access keys' }}. Update clients and links before continuing.</p>
-		<UCheckbox :key="impact.role" required label="I understand these keys cannot be restored." />
+		<UCheckbox :key="impact.role" name="confirmKeys" required label="I understand these keys cannot be restored." />
 	</div>
 </template>

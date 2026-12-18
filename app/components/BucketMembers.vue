@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { ContextMenuItem } from '@nuxt/ui'
+
 const props = defineProps<{ bucketId: string, self: string }>()
 const emit = defineEmits<{ saved: [] }>()
 const path = `/api/v1/buckets/${props.bucketId}/members` as const
@@ -11,6 +13,24 @@ const roles = [
 const email = ref('')
 const role = ref('viewer')
 const existing = computed(() => members.value?.find(member => member.email === email.value.toLowerCase()))
+type Member = NonNullable<typeof members.value>[number]
+const editing = shallowRef<Member>()
+const removing = shallowRef<Member>()
+const copyAction = useCopyAction()
+
+function edit(member: Member) {
+	role.value = member.role
+	editing.value = member
+}
+
+function memberMenu(member: Member): ContextMenuItem[] {
+	const items: ContextMenuItem[] = [copyAction('email', member.email)]
+	if (member.userId !== props.self) {
+		if (!member.suspended) items.push({ label: 'Edit role', icon: 'i-lucide-pencil', onSelect: () => edit(member) })
+		items.push({ label: 'Remove member', icon: 'i-lucide-user-minus', color: 'error', onSelect: () => { removing.value = member } })
+	}
+	return items
+}
 
 function demotion(member?: { userId: string, role: string }) {
 	if (!member || role.value === member.role || member.role === 'viewer' || role.value === 'manager') return
@@ -59,34 +79,35 @@ function remove(userId: string) {
 			</div>
 			<p v-if="!members.length" class="px-5 py-8 text-center text-muted">Only you have access. Add a member to share this bucket.</p>
 			<ul v-else aria-label="Members">
-				<li v-for="member in members" :key="member.userId" class="member-row grid border-t py-3 first:border-t-0 @xl:first:border-t">
-					<p class="min-w-0 font-medium text-highlighted wrap-anywhere">{{ member.email }} <span v-if="member.userId === self" class="caption">You</span></p>
-					<p class="flex flex-wrap items-center gap-2">
-						<UBadge :label="member.role" color="neutral" variant="outline" class="capitalize" />
-						<UBadge v-if="member.suspended" label="Suspended" color="error" variant="soft" />
-					</p>
-					<div class="flex flex-wrap gap-1 @xl:justify-end">
-						<template v-if="member.userId !== self">
-							<StorageDialog
-						v-if="!member.suspended" title="Edit role" :description="member.email" submit="Save role" success="Role saved"
-						:key-impact="demotion(member)" :save="() => share(member.email)" @open="role = member.role" @saved="saved"
-							>
-								<template #trigger><UButton label="Edit role" color="neutral" variant="ghost" /></template>
-								<UFormField label="Role" name="role">
-									<USelect v-model="role" :items="roles" class="w-full" size="lg" />
-								</UFormField>
-							</StorageDialog>
-							<StorageDialog
-						title="Remove member?" :description="`${member.email} will lose access to this bucket immediately.`" submit="Remove member" success="Member removed"
-						:key-impact="{ bucketId, userId: member.userId }" :save="() => remove(member.userId)" @saved="saved"
-							>
-								<template #trigger><UButton label="Remove" color="error" variant="ghost" /></template>
-							</StorageDialog>
-						</template>
-					</div>
-				</li>
+				<UContextMenu v-for="member in members" :key="member.userId" :items="memberMenu(member)">
+					<li class="member-row grid border-t py-3 first:border-t-0 @xl:first:border-t" tabindex="0">
+						<p class="min-w-0 font-medium text-highlighted wrap-anywhere">{{ member.email }} <span v-if="member.userId === self" class="caption">You</span></p>
+						<p class="flex flex-wrap items-center gap-2">
+							<UBadge :label="member.role" color="neutral" variant="outline" class="capitalize" />
+							<UBadge v-if="member.suspended" label="Suspended" color="error" variant="soft" />
+						</p>
+						<div class="flex flex-wrap gap-1 @xl:justify-end">
+							<template v-if="member.userId !== self">
+								<UButton v-if="!member.suspended" label="Edit role" color="neutral" variant="ghost" @click="edit(member)" />
+								<UButton label="Remove" color="error" variant="ghost" @click="removing = member" />
+							</template>
+						</div>
+					</li>
+				</UContextMenu>
 			</ul>
 		</div>
+		<StorageDialog
+			v-if="editing" title="Edit role" :description="editing.email" submit="Save role" success="Role saved"
+			:key-impact="demotion(editing)" :save="() => share(editing!.email)" @saved="saved" @close="editing = undefined"
+		>
+			<UFormField label="Role" name="role">
+				<USelect v-model="role" :items="roles" class="w-full" size="lg" />
+			</UFormField>
+		</StorageDialog>
+		<StorageDialog
+			v-if="removing" title="Remove member?" :description="`${removing.email} will lose access to this bucket immediately.`" submit="Remove member" success="Member removed"
+			:key-impact="{ bucketId, userId: removing.userId }" :save="() => remove(removing!.userId)" @saved="saved" @close="removing = undefined"
+		/>
 	</section>
 </template>
 

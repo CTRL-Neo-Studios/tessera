@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { ContextMenuItem } from '@nuxt/ui'
+
 const props = defineProps<{ bucket: { id: string, name: string, role: string }, self: string }>()
 const emit = defineEmits<{ saved: [] }>()
 const path = `/api/v1/buckets/${props.bucket.id}/keys` as const
@@ -18,6 +20,23 @@ const prefix = ref('')
 const expiry = ref('')
 const credential = shallowRef<Awaited<ReturnType<typeof issue>>>()
 const notice = useTemplateRef('notice')
+const revoking = shallowRef<Key>()
+const copyAction = useCopyAction()
+
+function issueLabel(key: Key) {
+	if (!data.value?.configured || key.reason === 'Rotated') return
+	if (key.reason) return 'Replace'
+	return key.userId === props.self ? 'Rotate' : 'Create similar'
+}
+
+function keyMenu(key: Key): ContextMenuItem[] {
+	const items: ContextMenuItem[] = [copyAction('access key ID', key.accessKeyId)]
+	if (key.prefix) items.push(copyAction('prefix', key.prefix))
+	const label = issueLabel(key)
+	if (label) items.push({ label, icon: 'i-lucide-key-round', onSelect: () => start(key) })
+	if (!key.reason) items.push({ label: 'Revoke key', icon: 'i-lucide-ban', color: 'error', onSelect: () => { revoking.value = key } })
+	return items
+}
 
 function start(key?: Key) {
 	if (pending.value) return
@@ -106,41 +125,40 @@ onScopeDispose(clear)
 				</div>
 				<p v-if="!data.keys.length" class="px-5 py-8 text-center text-muted">No access keys yet.</p>
 				<ul v-else aria-label="Access keys">
-					<li v-for="key in data.keys" :key="key.accessKeyId" class="key-row grid border-t py-3 first:border-t-0 @3xl:first:border-t" :class="{ 'opacity-70': key.reason === 'Rotated' }">
-						<div class="min-w-0 space-y-1">
-							<p class="flex flex-wrap items-center gap-2">
-								<bdi class="font-medium text-highlighted">{{ key.label }}</bdi>
-								<UBadge :label="key.reason || 'Active'" :color="key.reason && key.reason !== 'Rotated' ? 'error' : 'neutral'" variant="soft" />
-							</p>
-							<p class="font-mono text-xs text-muted"><span class="select-all">{{ key.accessKeyId }}</span> · {{ key.userId === self ? 'You' : key.userId }}</p>
-						</div>
-						<div class="min-w-0 space-y-1 text-xs">
-							<p>{{ key.operations.join(', ') }}</p>
-							<p class="text-muted"><code v-if="key.prefix" class="whitespace-pre-wrap select-all">{{ key.prefix }}</code><span v-else>Entire bucket</span></p>
-						</div>
-						<div class="min-w-0 space-y-1 text-xs text-muted">
-							<p>Last used: {{ keyDate(key.lastUsedAt) }}</p>
-							<p v-if="key.revokedAt">Revoked: {{ keyDate(key.revokedAt) }}</p>
-							<p v-else>Expires: {{ keyDate(key.expiresAt) }}</p>
-						</div>
-						<div class="flex flex-wrap gap-1 @3xl:justify-end">
-							<UButton v-if="data.configured && key.reason && key.reason !== 'Rotated'" label="Replace" color="neutral" variant="ghost" @click="start(key)" />
-							<template v-if="!key.reason">
-								<UButton v-if="data.configured" :label="key.userId === self ? 'Rotate' : 'Create similar'" color="neutral" variant="ghost" @click="start(key)" />
-								<StorageDialog
-							title="Revoke access key?" submit="Revoke key" success="Access key revoked"
-							:description="`${bucket.name} · ${key.label} (${key.accessKeyId}) · Last used: ${keyDate(key.lastUsedAt)}`"
-							:save="() => revoke(key.accessKeyId)" @saved="reload"
-								>
-									<template #trigger><UButton label="Revoke" color="error" variant="ghost" /></template>
-									<p>This key and its signed links will stop working permanently. To avoid downtime, create a new key and update clients first.</p>
-								</StorageDialog>
-							</template>
-						</div>
-						<p v-if="key.reason && key.reason !== 'Rotated'" class="col-span-full text-xs text-muted">Create a replacement under your account, update the application’s credentials and reissue signed links.</p>
-					</li>
+					<UContextMenu v-for="key in data.keys" :key="key.accessKeyId" :items="keyMenu(key)">
+						<li class="key-row grid border-t py-3 first:border-t-0 @3xl:first:border-t" tabindex="0" :class="{ 'opacity-70': key.reason === 'Rotated' }">
+							<div class="min-w-0 space-y-1">
+								<p class="flex flex-wrap items-center gap-2">
+									<bdi class="font-medium text-highlighted">{{ key.label }}</bdi>
+									<UBadge :label="key.reason || 'Active'" :color="key.reason && key.reason !== 'Rotated' ? 'error' : 'neutral'" variant="soft" />
+								</p>
+								<p class="font-mono text-xs text-muted"><span class="select-all">{{ key.accessKeyId }}</span> · {{ key.userId === self ? 'You' : key.userId }}</p>
+							</div>
+							<div class="min-w-0 space-y-1 text-xs">
+								<p>{{ key.operations.join(', ') }}</p>
+								<p class="text-muted"><code v-if="key.prefix" class="whitespace-pre-wrap select-all">{{ key.prefix }}</code><span v-else>Entire bucket</span></p>
+							</div>
+							<div class="min-w-0 space-y-1 text-xs text-muted">
+								<p>Last used: {{ keyDate(key.lastUsedAt) }}</p>
+								<p v-if="key.revokedAt">Revoked: {{ keyDate(key.revokedAt) }}</p>
+								<p v-else>Expires: {{ keyDate(key.expiresAt) }}</p>
+							</div>
+							<div class="flex flex-wrap gap-1 @3xl:justify-end">
+								<UButton v-if="issueLabel(key)" :label="issueLabel(key)" color="neutral" variant="ghost" @click="start(key)" />
+								<UButton v-if="!key.reason" label="Revoke" color="error" variant="ghost" @click="revoking = key" />
+							</div>
+							<p v-if="key.reason && key.reason !== 'Rotated'" class="col-span-full text-xs text-muted">Create a replacement under your account, update the application’s credentials and reissue signed links.</p>
+						</li>
+					</UContextMenu>
 				</ul>
 			</div>
+			<StorageDialog
+				v-if="revoking" title="Revoke access key?" submit="Revoke key" success="Access key revoked"
+				:description="`${bucket.name} · ${revoking.label} (${revoking.accessKeyId}) · Last used: ${keyDate(revoking.lastUsedAt)}`"
+				:save="() => revoke(revoking!.accessKeyId)" @saved="reload" @close="revoking = undefined"
+			>
+				<p>This key and its signed links will stop working permanently. To avoid downtime, create a new key and update clients first.</p>
+			</StorageDialog>
 			<UModal
 				:open="open" :title="credential ? 'Save your access key' : action" :description="`${bucket.name} · ${bucket.role}`"
 				:dismissible="!pending && !credential" :close="false" scrollable :ui="{ wrapper: 'min-w-0 wrap-anywhere' }" @update:open="clear"
