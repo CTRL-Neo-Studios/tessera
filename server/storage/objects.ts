@@ -7,6 +7,7 @@ import { discard, retire } from './cleanup'
 import { reject } from './console'
 import { checkKey } from './keys'
 import { provider, type Parent } from './namespace'
+import { checkSelection, matchesSelection, type Selection } from './selection'
 
 const { bucket, object, objectRevision: revision, upload } = schema
 export type Upload = typeof upload.$inferSelect
@@ -144,17 +145,23 @@ async function removeMatching(tx: Transaction, bucketId: string, match: SQL) {
 	return removed.length
 }
 
-export function deleteFolder(scope: Scope, prefix: string) {
+export function deleteSelection(scope: Scope, selection: Selection) {
 	const { bucketId } = scope
 	return db.transaction(async (tx) => {
 		await authorizeScope(tx, scope, 'delete', true)
 		const [pending] = await tx.select({ id: upload.id }).from(upload)
-			.where(and(eq(upload.bucketId, bucketId), sql`starts_with(${upload.key}, ${prefix})`)).limit(1)
-		if (pending) reject(409, 'An upload is in progress in this folder. Wait for it to finish before deleting.')
+			.where(and(eq(upload.bucketId, bucketId), matchesSelection(upload.key, selection))).limit(1)
+		if (pending) reject(409, 'An upload is in progress. Nothing was deleted. Wait for it to finish before deleting.')
+		if (selection.files.length) {
+			const current = await tx.select({ key: object.key, etag: revision.etag }).from(object)
+				.innerJoin(revision, eq(object.revisionId, revision.id))
+				.where(and(eq(object.bucketId, bucketId), inArray(object.key, selection.files.map(file => file.key))))
+			checkSelection(selection.files, current)
+		}
 
 		// Bound cleanup inserts without releasing the bucket lock between batches.
 		const batch = tx.select({ key: object.key }).from(object)
-			.where(and(eq(object.bucketId, bucketId), sql`starts_with(${object.key}, ${prefix})`)).limit(1000)
+			.where(and(eq(object.bucketId, bucketId), matchesSelection(object.key, selection))).limit(1000)
 		let deleted = 0
 		for (;;) {
 			const count = await removeMatching(tx, bucketId, inArray(object.key, batch))

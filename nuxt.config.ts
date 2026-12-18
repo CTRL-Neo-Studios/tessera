@@ -74,6 +74,8 @@ export default defineNuxtConfig({
 		'/': { headers: { 'cache-control': 'private, no-store' } },
 		'/buckets': { headers: { 'cache-control': 'private, no-store' } },
 		'/account': { headers: { 'cache-control': 'private, no-store' } },
+		'/settings': { headers: { 'cache-control': 'private, no-store' } },
+		'/settings/**': { headers: { 'cache-control': 'private, no-store' } },
 		'/members': { headers: { 'cache-control': 'private, no-store' } },
 		'/storage': { headers: { 'cache-control': 'private, no-store' } },
 		'/files/**': { headers: { 'cache-control': 'private, no-store' } },

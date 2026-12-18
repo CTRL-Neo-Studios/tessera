@@ -25,6 +25,38 @@ async function race(...requests) {
 	assert.deepEqual(responses.map(r => r.ok ? 'ok' : r.status).sort(), [409, 'ok'])
 }
 
+test('recipient suggestions are limited to active, verified members visible to the caller', integration, async (t) => {
+	const { api, users } = await instance(t, ['operator', 'allocator', 'owner', 'target', 'member', 'pending'])
+	const [operator, allocator, owner, target, member] = users
+	const suggest = (as, prefix, bucketId, status) => api(as, 'POST', '/api/v1/users/recipients', { prefix, bucketId }, status)
+	await api(operator, 'POST', permissions, { userId: allocator.id, permission: 'allocations.manage' })
+	await suggest(null, 'ta', undefined, 401)
+	await suggest(owner, 'ta', undefined, 403)
+	assert.deepEqual(await suggest(operator, 'TA'), [target.email])
+	assert.deepEqual(await suggest(allocator, 'ta'), [target.email])
+	for (const prefix of ['op', 'pe', 't_', 't%']) assert.deepEqual(await suggest(operator, prefix), [])
+
+	await api(operator, 'PUT', capacity, { capacityBytes: 20 })
+	await api(operator, 'POST', permissions, { userId: owner.id, permission: 'buckets.create' })
+	await api(allocator, 'PUT', allocations, { userId: owner.id, budgetBytes: 20, bucketLimit: 2 })
+	const first = await api(owner, 'POST', buckets, { name: 'first', quotaBytes: 10 })
+	const second = await api(owner, 'POST', buckets, { name: 'second', quotaBytes: 10 })
+	const share = (id, user, role) => api(owner, 'PUT', `${buckets}/${id}/members`, { email: user.email, role })
+	await share(first.id, member, 'manager')
+	await share(second.id, member, 'viewer')
+	await share(second.id, target, 'viewer')
+	assert.deepEqual(await suggest(owner, 'ta', first.id), [target.email])
+	assert.deepEqual(await suggest(owner, 'al', first.id), [])
+	assert.deepEqual(await suggest(member, 'ta', first.id), [])
+	await suggest(member, 'ta', second.id, 403)
+	await share(second.id, member, 'manager')
+	assert.deepEqual(await suggest(member, 'ta', first.id), [target.email])
+	assert.deepEqual(await suggest(member, 'me', first.id), [])
+	assert.deepEqual(await suggest(member, 'ow', first.id), [])
+	await api(operator, 'POST', '/api/auth/admin/ban-user', { userId: target.id })
+	assert.deepEqual(await suggest(operator, 'ta'), [])
+})
+
 test('virtual buckets', integration, async (t) => {
 	const { api, request, users, ids, sql } = await instance(t, ['operator', 'allocator', 'owner', 'target', 'member', 'pending'])
 	const [operator, allocator, owner, target, member, pending] = users

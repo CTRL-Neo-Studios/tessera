@@ -17,6 +17,7 @@ type Member = NonNullable<typeof members.value>[number]
 const editing = shallowRef<Member>()
 const removing = shallowRef<Member>()
 const copyAction = useCopyAction()
+const rows = computed(() => members.value?.map(member => ({ member, actions: memberMenu(member) })))
 
 function edit(member: Member) {
 	role.value = member.role
@@ -64,7 +65,7 @@ function remove(userId: string) {
 			>
 				<template #trigger><UButton class="action" label="Add member" icon="i-lucide-user-plus" /></template>
 				<UFormField label="Member email" name="email">
-					<UInput v-model.trim="email" type="email" required class="w-full" size="lg" />
+					<MemberEmailInput v-model="email" :bucket-id="bucketId" />
 				</UFormField>
 				<UFormField label="Role" name="role">
 					<USelect v-model="role" :items="roles" class="w-full" size="lg" />
@@ -79,18 +80,17 @@ function remove(userId: string) {
 			</div>
 			<p v-if="!members.length" class="px-5 py-8 text-center text-muted">Only you have access. Add a member to share this bucket.</p>
 			<ul v-else aria-label="Members">
-				<UContextMenu v-for="member in members" :key="member.userId" :items="memberMenu(member)">
+				<UContextMenu v-for="{ member, actions } in rows" :key="member.userId" :items="actions">
 					<li class="member-row grid border-t py-3 first:border-t-0 @xl:first:border-t" tabindex="0">
 						<p class="min-w-0 font-medium text-highlighted wrap-anywhere">{{ member.email }} <span v-if="member.userId === self" class="caption">You</span></p>
 						<p class="flex flex-wrap items-center gap-2">
 							<UBadge :label="member.role" color="neutral" variant="outline" class="capitalize" />
 							<UBadge v-if="member.suspended" label="Suspended" color="error" variant="soft" />
 						</p>
-						<div class="flex flex-wrap gap-1 @xl:justify-end">
-							<template v-if="member.userId !== self">
-								<UButton v-if="!member.suspended" label="Edit role" color="neutral" variant="ghost" @click="edit(member)" />
-								<UButton label="Remove" color="error" variant="ghost" @click="removing = member" />
-							</template>
+						<div>
+							<UDropdownMenu :items="actions" :content="{ align: 'end' }">
+								<UButton icon="i-lucide-ellipsis" color="neutral" variant="ghost" square :aria-label="`Actions for ${member.email}`" />
+							</UDropdownMenu>
 						</div>
 					</li>
 				</UContextMenu>
@@ -118,9 +118,9 @@ function remove(userId: string) {
 	gap: .5rem .75rem;
 	padding-inline: clamp(1rem, 4cqw, 1.5rem);
 }
-.member-row > :last-child { grid-column: 1 / -1; }
+.member-row > :last-child { grid-column: 2; grid-row: 1 / span 2; justify-self: end; }
 @container (min-width: 36rem) {
-	.member-row { grid-template-columns: minmax(0, 1fr) 9rem 13rem; }
-	.member-row > :last-child { grid-column: auto; }
+	.member-row { grid-template-columns: minmax(0, 1fr) 9rem 4rem; }
+	.member-row > :last-child { grid-column: auto; grid-row: auto; }
 }
 </style>

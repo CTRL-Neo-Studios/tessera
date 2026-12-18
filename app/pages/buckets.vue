@@ -55,14 +55,14 @@ function remove(id: string) {
 				<template #note>
 					<p v-if="!data.canCreate" class="text-muted">You can open shared buckets. Ask an operator for permission to create your own.</p>
 					<p v-else-if="data.operator && (!available || allocation.bucketCount >= allocation.bucketLimit)" class="text-muted">
-						To create a bucket, assign yourself a storage budget and a free bucket slot in Allocations.
+						To create a bucket, assign yourself a storage budget and a free bucket slot in Settings → Allocations.
 					</p>
 					<p v-else-if="!available" class="text-muted">Your budget is fully allocated. Reduce a quota or ask for more storage.</p>
 					<p v-else-if="allocation.bucketCount >= allocation.bucketLimit" class="text-muted">All bucket slots are in use. Ask for a higher limit to create another.</p>
 				</template>
 				<template #actions>
 					<BucketSettings v-if="data.canCreate && available && allocation.bucketCount < allocation.bucketLimit" :available="available" @saved="refresh()" />
-					<UButton v-else-if="data.operator" to="/allocations" class="action" label="Manage allocations" trailing-icon="i-lucide-arrow-right" size="lg" />
+					<UButton v-else-if="data.operator" to="/settings/allocations" class="action" label="Manage allocations" trailing-icon="i-lucide-arrow-right" size="lg" />
 				</template>
 			</StorageSummary>
 			<section class="@container mt-8 sm:mt-10" aria-labelledby="all-buckets">
@@ -136,9 +136,9 @@ function remove(id: string) {
 								>
 									<template #trigger><UButton label="Transfer ownership" color="neutral" variant="outline" /></template>
 									<UFormField label="New owner email" name="email" :help="`Choose a verified member who can create buckets and has a free slot and ${storageSize(bucket.quotaBytes)} available.`">
-										<UInput v-model.trim="recipient" type="email" required class="w-full" size="lg" />
+										<MemberEmailInput v-model="recipient" :bucket-id="bucket.id" />
 									</UFormField>
-									<UCheckbox required label="I understand I will lose access." />
+									<UCheckbox name="confirmTransfer" required label="I understand I will lose access." />
 								</StorageDialog>
 								<StorageDialog
 							title="Delete bucket?" submit="Delete bucket" success="Bucket deleted"

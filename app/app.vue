@@ -8,7 +8,7 @@ useHead({
 </script>
 
 <template>
-	<UApp>
+	<UApp :toaster="{ position: 'top-center' }">
 		<NuxtLoadingIndicator color="var(--ui-primary)" />
 		<NuxtLayout>
 			<NuxtPage />

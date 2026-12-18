@@ -73,7 +73,11 @@ const crumbs = computed(() => {
 	}
 	return parts
 })
-useHead({ title: () => bucket.value ? `${bucket.value.name} · Files` : 'Files' })
+useHead({
+	title: () => bucket.value ? `${bucket.value.name} · Files` : 'Files',
+	// Native ZIP form posts need a same-origin Origin header; no-referrer sends "null".
+	meta: [{ name: 'referrer', content: 'same-origin' }],
+})
 
 function location(folder = '', q = '', cursor = '', file = '') {
 	return { path: route.path, query: { prefix: folder || undefined, q: q || undefined, after: cursor || undefined, file: file || undefined } }
@@ -92,6 +96,46 @@ const sharing = shallowRef<Entry>()
 const deleting = shallowRef<Entry>()
 const deletingFolder = ref('')
 const objectPath = `/api/v1/buckets/${id}/object` as const
+const { checked, selection, clear, toggle, toggleAll } = useFileSelection(page)
+const archive = useTemplateRef('archive')
+const bulkDelete = shallowRef<typeof selection.value>()
+const copyPaths = computed(() => copyAction('paths', [...checked.keys()].join('\n')))
+watch([request, tab], clear)
+
+const bulkMenu = computed<ContextMenuItem[]>(() => {
+	const items: ContextMenuItem[] = [
+		{ type: 'label', label: `${checked.size} selected` },
+		{ label: 'Download ZIP', icon: 'i-lucide-file-archive', onSelect: () => archive.value?.requestSubmit() },
+		copyPaths.value,
+		{ label: 'Clear selection', icon: 'i-lucide-x', onSelect: clear },
+	]
+	if (manager.value) items.push({ type: 'separator' }, { label: 'Delete selected', icon: 'i-lucide-trash-2', color: 'error', onSelect: () => { bulkDelete.value = selection.value } })
+	return items
+})
+
+function removeSelected() {
+	return $fetch(`/api/v1/buckets/${id}/selection`, { method: 'DELETE', body: bulkDelete.value })
+}
+
+async function selectionDeleted() {
+	const close = bulkDelete.value!.files.some(file => file.key === selected.value)
+	clear()
+	if (close) await closeFile()
+	await Promise.all([cache.invalidateQueries({ key: ['objects', id] }), loadDirectory()])
+}
+
+function openFile(file: Entry, event: MouseEvent) {
+	if (event.shiftKey || event.ctrlKey || event.metaKey) toggle(file.key, event)
+	else if (selected.value === file.key) closeFile()
+	else select(file.key)
+}
+
+function folderClick(folder: string, event: MouseEvent) {
+	if (event.shiftKey || event.ctrlKey || event.metaKey) {
+		event.preventDefault()
+		toggle(folder, event)
+	}
+}
 
 function download(key: string) {
 	return `${objectPath}?${new URLSearchParams({ key })}`
@@ -206,25 +250,34 @@ useIntervalFn(recheck, 60_000)
 					</div>
 					<p v-if="search" class="mb-3 px-4 wrap-anywhere sm:px-6">Keys starting with <code class="whitespace-pre-wrap">{{ prefix + search }}</code> <UButton :to="location(prefix)" variant="link" label="Clear search" /></p>
 					<p v-if="!page" role="status" class="p-4">Loading files…</p>
-					<section v-else :key="request" ref="rows" aria-label="Bucket contents" :aria-busy="status === 'pending'" class="sheet @container mx-4 flex min-h-44 flex-1 flex-col overflow-auto sm:mx-6">
-						<div class="file-row caption sticky top-0 z-10 bg-muted py-2" aria-hidden="true">
-							<span>Name</span><span class="hidden @lg:block">Modified · UTC</span><span class="text-end">Size</span>
+					<section v-else :key="request" ref="rows" aria-label="Bucket contents" :aria-busy="status === 'pending'" class="sheet @container mx-4 flex min-h-44 flex-1 flex-col overflow-auto sm:mx-6" @keydown.esc="clear">
+						<div class="flex items-center sticky top-0 z-10 bg-muted">
+							<UCheckbox aria-label="Select all on this page" class="pick" :ui="{ base: 'min-h-0' }" :disabled="!count" :model-value="checked.size ? checked.size === count || 'indeterminate' : false" @update:model-value="toggleAll" />
+							<div class="file-row caption py-2" aria-hidden="true">
+								<span>Name</span><span class="hidden @lg:block">Modified · UTC</span><span class="text-end">Size</span>
+							</div>
 						</div>
-						<UContextMenu v-for="folder in page.prefixes" :key="folder" :items="folderMenu(folder)">
-							<NuxtLink :to="location(folder)" class="file-row entry" :title="folder">
-								<span class="flex min-w-0 items-center gap-3"><UIcon name="i-lucide-folder" class="size-5 shrink-0" /><bdi class="wrap-anywhere whitespace-pre-wrap">{{ folder.slice(prefix.length) }}</bdi></span>
-								<UIcon name="i-lucide-chevron-right" class="col-end-[-1] justify-self-end text-muted" />
-							</NuxtLink>
+						<UContextMenu v-for="folder in page.prefixes" :key="folder" :items="checked.size > 1 && checked.has(folder) ? bulkMenu : folderMenu(folder)">
+							<div class="entry" :class="{ picked: checked.has(folder) }">
+								<UCheckbox :aria-label="`Select ${folder}`" class="pick" :ui="{ base: 'min-h-0' }" :model-value="checked.has(folder)" @click="toggle(folder, $event)" />
+								<NuxtLink :to="location(folder)" class="file-row" :title="folder" @click.capture="folderClick(folder, $event)">
+									<span class="flex min-w-0 items-center gap-3"><UIcon name="i-lucide-folder" class="size-5 shrink-0" /><bdi class="wrap-anywhere whitespace-pre-wrap">{{ folder.slice(prefix.length) }}</bdi></span>
+									<UIcon name="i-lucide-chevron-right" class="col-end-[-1] justify-self-end text-muted" />
+								</NuxtLink>
+							</div>
 						</UContextMenu>
-						<UContextMenu v-for="file in page.objects" :key="file.key" :items="fileMenu(file)">
-							<button type="button" class="file-row entry" :aria-expanded="selected === file.key" :title="file.key" @click="selected === file.key ? closeFile() : select(file.key)">
-								<span class="flex min-w-0 items-center gap-3">
-									<UIcon :name="selected === file.key ? 'i-lucide-check' : 'i-lucide-file'" class="size-5 shrink-0" />
-									<bdi class="wrap-anywhere whitespace-pre-wrap">{{ file.key.slice(prefix.length) || file.key }}</bdi>
-								</span>
-								<time :datetime="file.createdAt" class="hidden font-mono text-xs text-muted @lg:block">{{ file.createdAt.slice(0, 16).replace('T', ' ') }}</time>
-								<span class="text-end font-mono text-xs wrap-anywhere" :title="storageSize(file.size)">{{ storageSize(file.size, 'compact') }}</span>
-							</button>
+						<UContextMenu v-for="file in page.objects" :key="file.key" :items="checked.size > 1 && checked.has(file.key) ? bulkMenu : fileMenu(file)">
+							<div class="entry" :class="{ picked: checked.has(file.key) }">
+								<UCheckbox :aria-label="`Select ${file.key}`" class="pick" :ui="{ base: 'min-h-0' }" :model-value="checked.has(file.key)" @click="toggle(file.key, $event)" />
+								<button type="button" class="file-row" :aria-expanded="selected === file.key" :title="file.key" @click="openFile(file, $event)">
+									<span class="flex min-w-0 items-center gap-3">
+										<UIcon :name="selected === file.key ? 'i-lucide-check' : 'i-lucide-file'" class="size-5 shrink-0" />
+										<bdi class="wrap-anywhere whitespace-pre-wrap">{{ file.key.slice(prefix.length) || file.key }}</bdi>
+									</span>
+									<time :datetime="file.createdAt" class="hidden font-mono text-xs text-muted @lg:block">{{ file.createdAt.slice(0, 16).replace('T', ' ') }}</time>
+									<span class="text-end font-mono text-xs wrap-anywhere" :title="storageSize(file.size)">{{ storageSize(file.size, 'compact') }}</span>
+								</button>
+							</div>
 						</UContextMenu>
 						<UContextMenu :items="backgroundMenu">
 							<div class="flex-1">
@@ -232,7 +285,15 @@ useIntervalFn(recheck, 60_000)
 							</div>
 						</UContextMenu>
 					</section>
-					<footer v-if="page" class="flex flex-wrap items-center gap-3 px-4 py-3 text-sm text-muted sm:px-6">
+					<form v-if="checked.size" ref="archive" method="post" :action="`/api/v1/buckets/${id}/archive`" class="mx-4 my-2 flex flex-wrap items-center gap-2 bg-muted px-3 py-2 sm:mx-6">
+						<input type="hidden" name="selection" :value="JSON.stringify(selection)">
+						<span role="status" class="me-auto font-medium">{{ checked.size }} selected</span>
+						<UButton type="submit" label="Download ZIP" icon="i-lucide-file-archive" color="neutral" variant="outline" />
+						<UButton type="button" label="Copy paths" icon="i-lucide-copy" color="neutral" variant="ghost" @click="copyPaths.onSelect()" />
+						<UButton v-if="manager" type="button" label="Delete selected" icon="i-lucide-trash-2" color="error" variant="ghost" @click="bulkDelete = selection" />
+						<UButton type="button" aria-label="Clear selection" icon="i-lucide-x" color="neutral" variant="ghost" @click="clear" />
+					</form>
+					<footer v-else-if="page" class="flex flex-wrap items-center gap-3 px-4 py-3 text-sm text-muted sm:px-6">
 						<p role="status" class="me-auto">{{ status === 'pending' ? 'Refreshing…' : `${count} ${count === 1 ? 'entry' : 'entries'} shown` }}</p>
 						<UButton v-if="after" :to="location(prefix, search)" label="First page" color="neutral" variant="link" />
 						<UButton v-if="page.next" :to="location(prefix, search, page.next)" label="Next page" trailing-icon="i-lucide-arrow-right" color="neutral" variant="outline" />
@@ -247,6 +308,17 @@ useIntervalFn(recheck, 60_000)
 			</FileDetails>
 		</aside>
 		<FileShare v-if="sharing && data" :bucket-id="id" :self="data.self" :file="sharing" @keys="tab = 'keys'" @changed="refresh()" @close="sharing = undefined" />
+		<StorageDialog
+			v-if="manager && bulkDelete" :title="`Delete ${bulkDelete.files.length + bulkDelete.folders.length} selected?`" submit="Delete selected" success="Selection deleted"
+			description="Permanently delete these items for everyone, including all files and subfolders in selected folders."
+			:save="removeSelected" @saved="selectionDeleted" @close="bulkDelete = undefined"
+		>
+			<ul class="max-h-48 divide-y overflow-auto bg-muted font-mono text-xs">
+				<li v-for="folder in bulkDelete.folders" :key="folder" class="flex gap-2 p-2"><UIcon name="i-lucide-folder" class="shrink-0" /><bdi class="whitespace-break-spaces">{{ folder }}</bdi></li>
+				<li v-for="file in bulkDelete.files" :key="file.key" class="flex gap-2 p-2"><UIcon name="i-lucide-file" class="shrink-0" /><bdi class="whitespace-break-spaces">{{ file.key }}</bdi></li>
+			</ul>
+			<UCheckbox name="confirm" required label="I understand these files cannot be recovered." :ui="{ base: 'min-h-0' }" />
+		</StorageDialog>
 		<StorageDialog
 			v-if="manager && deleting" title="Delete file?" submit="Delete file" success="File deleted"
 			description="This permanently deletes the file for everyone. You cannot undo this." :save="removeFile"
@@ -271,23 +343,32 @@ useIntervalFn(recheck, 60_000)
 	grid-template-columns: minmax(0, 1fr) minmax(5rem, 30%);
 	align-items: center;
 	gap: 0.75rem;
-	padding-inline: clamp(1rem, 4cqw, 1.5rem);
+	flex: 1;
+	min-width: 0;
+	text-align: start;
+	padding-inline-end: clamp(1rem, 4cqw, 1.5rem);
+}
+.pick {
+	padding-inline: 1rem .875rem;
+	align-items: center;
+	align-self: stretch;
 }
 @container (min-width: 32rem) {
 	.file-row { grid-template-columns: minmax(0, 1fr) 9rem 7rem; }
 }
+.entry .file-row { padding-block: .65rem; }
 .entry {
-	width: 100%;
-	padding-block: .65rem;
+	display: flex;
+	flex-shrink: 0;
 	scroll-margin-top: 2.25rem;
 	border-top: 1px solid var(--ui-border);
 	text-align: start;
 	font-size: 0.875rem;
 	color: var(--ui-text-highlighted);
 }
-.entry:hover, .entry:focus-visible, .entry[data-state=open] { background: var(--ui-bg-muted); }
-.entry:focus-visible { outline-offset: -2px; }
-.entry[aria-expanded=true] {
+.entry:hover, .entry:focus-within, .entry[data-state=open] { background: var(--ui-bg-muted); }
+.file-row:focus-visible { outline-offset: -2px; }
+.entry.picked, .entry:has(.file-row[aria-expanded=true]) {
 	box-shadow: inset 3px 0 var(--ui-primary);
 	background: var(--ui-bg-muted);
 	color: var(--ui-primary);

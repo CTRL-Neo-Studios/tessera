@@ -47,6 +47,19 @@ test('file browser links and stale selections', integration, async (t) => {
 	const second = await sign(credential, current)
 	assert.equal(await (await fetch(second.url)).text(), 'private replacement')
 	await api(viewer, 'DELETE', `${base}/folder`, { prefix: 'empty/' }, 403)
+	const selected = { files: [{ key, etag: current.etag }], folders: ['design/'] }
+	await api(viewer, 'DELETE', `${base}/selection`, selected, 403)
+	const archive = await fetch(`${origin}${base}/archive`, {
+		method: 'POST', headers: { ...viewer.headers, origin }, body: new URLSearchParams({ selection: JSON.stringify(selected) }),
+	})
+	assert.equal(archive.status, 200)
+	assert.equal(archive.headers.get('content-type'), 'application/zip')
+	const zip = Buffer.from(await archive.arrayBuffer())
+	assert.equal(zip.length, Number(archive.headers.get('content-length')))
+	assert.equal(zip.readUInt32LE(zip.length - 22), 0x06054b50)
+	assert.equal(zip.readUInt16LE(zip.length - 12), 2)
+	assert.ok(zip.includes('private replacement') && zip.includes('design/~2e2e/secret'))
+	assert.ok(!zip.includes('design/../secret'))
 	await api(owner, 'DELETE', `${base}/members`, { userId: viewer.id })
 	assert.equal((await fetch(second.url)).status, 403)
 	await sign(credential, current, 403)
@@ -66,4 +79,17 @@ test('file browser links and stale selections', integration, async (t) => {
 	assert.deepEqual((await api(owner, 'GET', `${base}/objects`)).objects.map(file => file.key), ['design/../secret', 'photos-old/c'])
 	const usage = (await api(owner, 'GET', '/api/v1/buckets')).buckets.find(bucket => bucket.id === id)
 	assert.deepEqual([usage.usedBytes, usage.objectCount], [9, 2])
+
+	const bulk = `${base}/selection`
+	const remaining = (await api(owner, 'GET', `${base}/objects`)).objects[0]
+	const mixed = { files: [{ key: remaining.key, etag: remaining.etag }], folders: ['photos-old/'] }
+	await api(owner, 'DELETE', bulk, { files: [], folders: [] }, 400)
+	await api(owner, 'DELETE', bulk, { files: [], folders: [''] }, 400)
+	await api(owner, 'DELETE', bulk, { ...mixed, files: [{ key: remaining.key, etag: 'old' }] }, 412)
+	const active = await api(owner, 'POST', `${base}/uploads`, { key: 'photos-old/new' })
+	await api(owner, 'DELETE', bulk, mixed, 409)
+	await api(owner, 'DELETE', `${base}/uploads/${active.id}`, {})
+	assert.deepEqual(await api(owner, 'DELETE', bulk, mixed), { deleted: 2 })
+	const empty = (await api(owner, 'GET', '/api/v1/buckets')).buckets.find(bucket => bucket.id === id)
+	assert.deepEqual([empty.usedBytes, empty.objectCount], [0, 0])
 })
