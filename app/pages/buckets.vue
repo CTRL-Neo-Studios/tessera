@@ -32,11 +32,15 @@ function remove(id: string) {
 				<template #detail>{{ allocation.bucketCount }} of {{ allocation.bucketLimit }} bucket slots used</template>
 				<template #note>
 					<p v-if="!data.canCreate" class="text-muted">You can open shared buckets. Ask an operator for permission to create your own.</p>
+					<p v-else-if="data.operator && (!available || allocation.bucketCount >= allocation.bucketLimit)" class="text-muted">
+						To create a bucket, assign yourself a storage budget and a free bucket slot in Allocations.
+					</p>
 					<p v-else-if="!available" class="text-muted">Your budget is fully allocated. Reduce a quota or ask for more storage.</p>
 					<p v-else-if="allocation.bucketCount >= allocation.bucketLimit" class="text-muted">All bucket slots are in use. Ask for a higher limit to create another.</p>
 				</template>
 				<template #actions>
 					<BucketSettings v-if="data.canCreate && available && allocation.bucketCount < allocation.bucketLimit" :available="available" @saved="refresh()" />
+					<UButton v-else-if="data.operator" to="/allocations" class="action" label="Manage allocations" trailing-icon="i-lucide-arrow-right" size="lg" />
 				</template>
 			</StorageSummary>
 			<section class="@container mt-8 sm:mt-10" aria-labelledby="all-buckets">

@@ -21,7 +21,9 @@ export default defineNuxtConfig({
 		'@vueuse/nuxt',
 		'nuxt-security',
 		'motion-v/nuxt',
-		'@nuxt/eslint'
+		'@nuxt/eslint',
+		'@pinia/nuxt',
+		'@pinia/colada-nuxt'
 	],
 
 	devtools: {

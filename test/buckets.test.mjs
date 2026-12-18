@@ -41,12 +41,34 @@ test('virtual buckets', integration, async (t) => {
 		await sql`delete from storage_allocation where "userId" in ${sql(ids)}`
 	})
 
-	await t.test('no self-grants or self-allocation; competing budgets cannot exceed instance capacity', async () => {
+	await t.test('operators can provision themselves and create within their budget without a direct grant', async () => {
+		const self = (bytes, slots, status) => api(operator, 'PUT', allocations, budget(operator, bytes, slots), status)
+		const initial = await list(operator)
+		assert.equal(initial.operator, true)
+		assert.equal(initial.canCreate, true)
+		await create(operator, 'no-allocation', 1, 409)
+		await self(101, 1, 409)
+		await self(50, 1)
+		const state = await api(operator, 'GET', allocations)
+		assert.equal(state.members.find(m => m.userId === operator.id).canCreate, true)
+		await create(operator, 'too-large', 51, 409)
+		await create(operator, 'admin-bucket', 40)
+		await create(operator, 'no-slot', 1, 409)
+		await self(39, 1, 409)
+		await self(50, 0, 409)
+		await allocate(owner, 50, 1)
+		const { id } = await create(owner, 'incoming', 10)
+		await self(50, 2)
+		await api(owner, 'POST', `${buckets}/${id}/transfer`, { email: operator.email })
+		assert.deepEqual((await list(operator)).allocation, { budgetBytes: 50, bucketLimit: 2, allocatedBytes: 50, bucketCount: 2 })
+	})
+
+	await t.test('no self-grants or delegated self-allocation; competing budgets cannot exceed instance capacity', async () => {
 		await api(null, 'GET', buckets, undefined, 401)
 		await api(owner, 'GET', allocations, undefined, 403)
 		await api(operator, 'POST', permissions, grant(operator), 403)
 		await api(allocator, 'POST', permissions, grant(member), 403)
-		await api(operator, 'PUT', allocations, budget(operator, 1, 1), 403)
+		await create(allocator, 'allocator-only', 1, 403)
 		await allocate(allocator, 1, 1, 403)
 		await api(allocator, 'PUT', capacity, { capacityBytes: 200 }, 403)
 		await api(operator, 'PUT', capacity, { capacityBytes: Number.MAX_SAFE_INTEGER + 1 }, 400)

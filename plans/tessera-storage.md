@@ -140,7 +140,7 @@ NODE_PATH="$tools/node_modules" node scripts/proxy/probe.mjs
 - [x] Implement allocations, ownership, memberships and bucket creation, listing, resizing, renaming, transfer and empty-bucket deletion through the console and management API.
 - [x] Prove simultaneous creates cannot over-allocate, shared access cannot cross bucket boundaries and suspended owners cannot block recovery.
 
-**Provisioning boundary.** Capacity starts at zero. Operators set the ceiling; operators and holders of `allocations.manage` can assign budgets to others. Creation needs `buckets.create` and free allocation. Normal transfers use the recipient’s existing allocation. Operator recovery moves a suspended owner’s bucket quota and one slot with the bucket, so a full instance does not deadlock recovery. The operator cannot take the bucket themselves.
+**Provisioning boundary.** Capacity starts at zero. Operators set the ceiling and can assign budgets to themselves and others. Delegated holders of `allocations.manage` can assign budgets only to others. Operators have `buckets.create` implicitly. All creators need a free bucket slot and sufficient unallocated budget. Normal transfers use the recipient’s existing allocation. Operator recovery moves a suspended owner’s bucket quota and one slot with the bucket, so a full instance does not deadlock recovery. The operator cannot take the bucket themselves.
 
 Use a fresh disposable PostgreSQL database, apply migrations, build, then run `TESSERA_TEST_DATABASE_URL="$DATABASE_URL" node --test test/buckets.test.mjs`. The test uses real signed-in sessions and refuses a database with existing users. Provisioning does not touch the parent. Bind and verify its instance marker before enabling object writes in Phase 3.
 

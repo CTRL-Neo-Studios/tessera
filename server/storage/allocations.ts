@@ -1,7 +1,7 @@
 import { and, count, eq, ne, sql } from 'drizzle-orm'
 import { db, schema } from 'hub:db'
 import { auditActor } from './audit'
-import { reject } from './console'
+import { isOperator, reject } from './console'
 
 const { storageInstance: instance, storageAllocation: allocation, bucket, user, isometryUserPermission: grant } = schema
 export type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
@@ -21,8 +21,9 @@ export function provision<T>(actorId: string, change: (tx: Transaction, capacity
 	})
 }
 
-// Pin direct Isometry grants through commit, including a transfer recipient's creation grant.
+// Operators inherit both capabilities from config. Pin everyone else's direct grant through commit.
 export async function lockGrant(tx: Transaction, id: string, permission: 'buckets.create' | 'allocations.manage') {
+	if (isOperator(id)) return
 	const [row] = await tx.select().from(grant).where(and(eq(grant.userId, id), eq(grant.permission, permission))).for('share')
 	if (!row) reject(403, 'The required storage permission is missing')
 }
@@ -55,7 +56,7 @@ export async function overview(operator: boolean) {
 	return db.transaction(async (tx) => {
 		const [settings] = await tx.select().from(instance)
 		if (!settings) reject(503, 'Storage is not initialized')
-		const members = await tx.select({
+		const rows = await tx.select({
 			userId: user.id, email: user.email, suspended, ...limits, ...usage,
 			canCreate: sql<boolean>`exists(select 1 from ${grant} where ${grant.userId} = ${user.id} and ${grant.permission} = 'buckets.create')`,
 			canAllocate: sql<boolean>`exists(select 1 from ${grant} where ${grant.userId} = ${user.id} and ${grant.permission} = 'allocations.manage')`,
@@ -64,7 +65,17 @@ export async function overview(operator: boolean) {
 		const recovery = operator ? await tx.select({
 			id: bucket.id, name: bucket.name, quotaBytes: bucket.quotaBytes, ownerId: bucket.ownerId,
 		}).from(bucket).innerJoin(user, eq(user.id, bucket.ownerId)).where(suspended).orderBy(bucket.name) : []
-		const allocatedBytes = members.reduce((total, member) => total + member.budgetBytes, 0)
+		let allocatedBytes = 0
+		const members = rows.map((member) => {
+			allocatedBytes += member.budgetBytes
+			const inherited = isOperator(member.userId)
+			return {
+				...member,
+				operator: operator && inherited,
+				canCreate: inherited || member.canCreate,
+				canAllocate: inherited || member.canAllocate,
+			}
+		})
 		return { operator, capacityBytes: settings.capacityBytes, allocatedBytes, members, recovery }
 	}, { isolationLevel: 'repeatable read', accessMode: 'read only' })
 }

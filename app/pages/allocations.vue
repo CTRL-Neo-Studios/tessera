@@ -2,6 +2,7 @@
 definePageMeta({ auth: 'user' })
 useHead({ title: 'Storage allocations' })
 const { user } = useUserSession()
+const { refresh: refreshBuckets } = await useBucketDirectory()
 const { data, error, refresh } = await useFetch('/api/v1/storage/allocations')
 if (error.value?.statusCode === 403) throw createError(error.value)
 
@@ -32,6 +33,11 @@ function allocate(userId: string) {
 	})
 }
 
+function allocationSaved(userId: string) {
+	refresh()
+	if (userId === user.value?.id) refreshBuckets()
+}
+
 function setGrant(userId: string, permission: typeof grants[number]['permission'], enabled: boolean) {
 	return $fetch('/api/isometry/user-permissions', { method: enabled ? 'POST' : 'DELETE', body: { userId, permission } })
 }
@@ -46,6 +52,9 @@ function recover(id: string) {
 		<p v-if="error" role="alert">Could not load allocations. <UButton label="Retry" variant="link" @click="refresh()" /></p>
 		<template v-else-if="data">
 			<StorageSummary v-model:hot="hot" title="Instance capacity" unit="member" :total="data.capacityBytes" :allocated="data.allocatedBytes" :segments="shares">
+				<template v-if="data.operator && !data.capacityBytes" #note>
+					<p class="text-muted">Set the capacity available to Tessera, then assign a budget and bucket limit to your account below.</p>
+				</template>
 				<template v-if="data.operator" #actions>
 					<StorageDialog
 						title="Set capacity" submit="Save capacity" success="Capacity saved"
@@ -72,13 +81,12 @@ function recover(id: string) {
 					<p v-if="!members?.length" class="p-5 text-muted">No matching members.</p>
 					<article v-for="member in members" :key="member.userId" :class="{ 'bg-muted/60': hot === member.userId }" @pointerenter="hot = member.userId" @pointerleave="hot = ''" @focusin="hot = member.userId" @focusout="hot = ''">
 						<div class="budget-row grid wrap-anywhere" :class="{ 'bg-muted': expanded === member.userId }">
-							<h3 class="font-medium text-highlighted">{{ member.email }} <span v-if="member.suspended" class="text-error">Suspended</span></h3>
+							<h3 class="font-medium text-highlighted">{{ member.email }} <span v-if="member.userId === user?.id" class="caption">You</span> <span v-if="member.suspended" class="text-error">Suspended</span></h3>
 							<p>{{ storageSize(member.allocatedBytes) }} / {{ storageSize(member.budgetBytes) }}<span class="@3xl:sr-only"> allocated</span></p>
 							<p>{{ member.bucketCount }} / {{ member.bucketLimit }}<span class="@3xl:sr-only"> slots used</span></p>
 							<p class="text-muted">{{ member.canCreate ? 'Can create buckets' : 'Cannot create buckets' }}{{ member.canAllocate ? ' · Manages allocations' : '' }}</p>
-							<span v-if="member.userId === user?.id" class="caption">You</span>
 							<UButton
-								v-else color="neutral" variant="ghost" label="Manage" :aria-expanded="expanded === member.userId"
+								v-if="data.operator || member.userId !== user?.id" color="neutral" variant="ghost" label="Manage" :aria-expanded="expanded === member.userId"
 								:trailing-icon="expanded === member.userId ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
 								@click="expanded = expanded === member.userId ? '' : member.userId"
 							/>
@@ -87,7 +95,8 @@ function recover(id: string) {
 							<StorageDialog
 								title="Edit allocation" submit="Save allocation" success="Allocation saved"
 								:description="`${member.email} can have up to ${storageSize(data.capacityBytes - data.allocatedBytes + member.budgetBytes)}. The budget and slot limit must cover all existing buckets.`"
-								:save="() => allocate(member.userId)" @open="budget = storageSize(member.budgetBytes); limit = member.bucketLimit" @saved="refresh()"
+								:save="() => allocate(member.userId)" @open="budget = storageSize(member.budgetBytes); limit = member.bucketLimit"
+								@saved="allocationSaved(member.userId)"
 							>
 								<template #trigger><UButton label="Edit allocation" color="neutral" variant="outline" /></template>
 								<StorageAmount v-model="budget" label="Storage budget" />
@@ -95,7 +104,8 @@ function recover(id: string) {
 									<UInput v-model.number="limit" type="number" required min="0" max="2147483647" step="1" class="w-full" size="lg" />
 								</UFormField>
 							</StorageDialog>
-							<template v-if="data.operator">
+							<p v-if="member.operator" class="text-muted">Operators can create buckets and manage allocations without separate grants.</p>
+							<template v-else-if="data.operator">
 								<div v-for="grant in grants" :key="grant.permission" class="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
 									<p>{{ grant.label }}</p>
 									<StorageDialog
